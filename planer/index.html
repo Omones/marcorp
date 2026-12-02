@@ -140,6 +140,30 @@
         .comment-input { flex: 1; padding: 6px 10px; font-size: 12px; background: #131417; min-width: 0; min-height: 32px; max-height: 100px; overflow-y: auto; box-sizing: border-box; font-family: inherit; border: 1px solid var(--border); border-radius: 4px; outline: none; color: var(--text); }
         .comment-input:focus { border-color: var(--primary); }
 
+        .btn-mic, .btn-rec {
+            background: #2a2b30; color: var(--text); border: 1px solid var(--border);
+            padding: 6px 10px; border-radius: 4px; font-size: 14px; cursor: pointer;
+            flex-shrink: 0; transition: all .15s;
+        }
+        .btn-mic.active, .btn-rec.active {
+            background: var(--primary); border-color: var(--primary);
+            animation: pulse 1s infinite;
+        }
+        .btn-mic:hover, .btn-rec:hover { border-color: var(--text); }
+        @keyframes pulse {
+            0%,100% { box-shadow: 0 0 0 0 rgba(185,15,45,.5); }
+            50% { box-shadow: 0 0 0 6px rgba(185,15,45,0); }
+        }
+        .rec-timer {
+            font-size: 11px; color: #ff4a6b; font-weight: bold;
+            align-self: center; min-width: 36px;
+        }
+        .audio-preview {
+            display: flex; align-items: center; gap: 6px; margin-top: 4px;
+            font-size: 11px; color: var(--text-secondary);
+        }
+        .audio-preview audio { height: 26px; max-width: 200px; }
+
         .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; z-index: 9999; }
         .modal-box { background: var(--card); padding: 24px; border-radius: 8px; max-width: 480px; width: calc(100% - 40px); border: 1px solid var(--border); color: var(--text); }
         .modal-box h3 { margin-top: 0; }
@@ -150,9 +174,88 @@
         .modal-actions { display: flex; gap: 8px; margin-top: 14px; }
         .modal-actions button { flex: 1; }
         .modal-error { color: #ff4a6b; font-size: 12px; margin-top: 10px; min-height: 16px; }
+
+        /* Sync indicator */
+        .sync-indicator {
+            display: none; align-items: center; gap: 8px;
+            background: #20222a; border: 1px solid #3e424c;
+            padding: 6px 12px; border-radius: 20px; font-size: 12px;
+            color: var(--text-secondary); position: fixed; top: 18px; right: 18px;
+            z-index: 10000; box-shadow: 0 4px 14px rgba(0,0,0,.5);
+        }
+        .sync-indicator.show { display: flex; }
+        .sync-spinner {
+            width: 14px; height: 14px; border-radius: 50%;
+            border: 2px solid rgba(255,255,255,.15);
+            border-top-color: var(--primary);
+            animation: spin .7s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* Calendar */
+        .calendar-panel {
+            margin-top: 18px; background: var(--card); padding: 15px;
+            border-radius: 6px; border: 1px solid var(--border);
+        }
+        .calendar-nav {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 8px;
+        }
+        .calendar-nav .btn-ghost { padding: 4px 10px; }
+        .calendar-grid {
+            display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px;
+            font-size: 11px;
+        }
+        .cal-day {
+            aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+            border-radius: 4px; cursor: default; color: var(--text-secondary);
+            border: 1px solid transparent; position: relative;
+        }
+        .cal-day.other-month { opacity: .3; }
+        .cal-day.today { border-color: var(--text); font-weight: bold; color: var(--text); }
+        .cal-day.has-deadline::after {
+            content: ''; position: absolute; bottom: 3px; left: 50%;
+            transform: translateX(-50%); width: 4px; height: 4px; border-radius: 50%;
+            background: #ff4a6b;
+        }
+        .cal-day.has-period { color: #111; font-weight: 600; }
+        .cal-weekday {
+            font-size: 10px; color: var(--text-secondary); text-align: center;
+            padding: 4px 0; font-weight: 600;
+        }
+        .period-form {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px;
+        }
+        .period-form input {
+            padding: 6px 8px; background: #131417; color: var(--text);
+            border: 1px solid var(--border); border-radius: 4px; font-size: 11px;
+            outline: none; min-width: 0;
+        }
+        .period-form button { grid-column: span 2; padding: 8px; }
+        .period-list {
+            display: flex; flex-direction: column; gap: 4px; margin-top: 10px;
+            max-height: 180px; overflow-y: auto;
+        }
+        .period-item {
+            display: flex; align-items: center; gap: 6px; padding: 4px 8px;
+            background: #131417; border-radius: 4px; font-size: 11px;
+        }
+        .period-swatch { width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
+        .period-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .period-dates { color: var(--text-secondary); font-size: 10px; }
+        .period-del {
+            background: none; border: none; color: var(--text-secondary);
+            cursor: pointer; padding: 0 4px; font-size: 12px;
+        }
+        .period-del:hover { color: var(--primary); }
     </style>
 </head>
 <body>
+
+<div class="sync-indicator" id="syncIndicator" title="Синхронизация с Google Таблицей">
+    <span class="sync-spinner"></span>
+    <span class="sync-text">Синхронизация…</span>
+</div>
 
 <div class="app-layout">
     <div class="sidebar">
@@ -166,6 +269,24 @@
             <input type="hidden" id="taskColor" value="">
             <button onclick="addTask()">Создать</button>
             <button class="btn-ghost" onclick="disconnectSpreadsheet()" title="Забыть таблицу и ввести другую">Сменить таблицу</button>
+        </div>
+
+        <div class="calendar-panel">
+            <h3 style="margin-top:0;">📅 Периоды</h3>
+            <div class="calendar-nav">
+                <button class="btn-ghost" onclick="calPrevMonth()">◀</button>
+                <span id="calMonthLabel" style="font-size:13px;font-weight:500;"></span>
+                <button class="btn-ghost" onclick="calNextMonth()">▶</button>
+            </div>
+            <div class="calendar-grid" id="calendarGrid"></div>
+            <div class="period-form">
+                <input type="date" id="periodStart" title="Начало периода">
+                <input type="date" id="periodEnd" title="Конец периода">
+                <input type="text" id="periodLabel" placeholder="Название (отпуск, аукцион…)" style="grid-column: span 2;">
+                <div class="palette-container" id="periodPalette" style="grid-column: span 2;"></div>
+                <button onclick="addPeriod()" style="grid-column: span 2;">Добавить период</button>
+            </div>
+            <div class="period-list" id="periodList"></div>
         </div>
     </div>
     <div class="main-content">
@@ -190,6 +311,7 @@
 const DEPLOYMENT_URL = 'https://script.google.com/macros/s/AKfycbxGpVq2N-vU4SPwXtJRPrC174780v6YgE5TI2ceP8IFaouenKKSEiUT6JlAU9s3pmhhEA/exec';
 const AUTH_TOKEN = 'MarcorpSecureKey2026';
 const STORAGE_KEY = 'planer_spreadsheet_id';
+const PERIOD_STORAGE_KEY = 'planer_periods_v1';
 
 let SPREADSHEET_ID = localStorage.getItem(STORAGE_KEY) || '';
 let currentTasks = [];
@@ -202,24 +324,43 @@ const PALETTE_COLORS = [
 ];
 
 /* ============================================================
-   Сеть
+   Сеть + индикатор синхронизации
    ============================================================ */
-async function apiCall(method, payload = {}) {
-    const body = Object.assign({}, payload, {
-        _method: method,
-        token: AUTH_TOKEN,
-        spreadsheetId: SPREADSHEET_ID
-    });
-    const res = await fetch(DEPLOYMENT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(body),
-        redirect: 'follow'
-    });
-    return res.json();
+let activeSyncCount = 0;
+
+function syncStart() {
+    activeSyncCount++;
+    const el = document.getElementById('syncIndicator');
+    if (el) el.classList.add('show');
+}
+function syncEnd() {
+    activeSyncCount = Math.max(0, activeSyncCount - 1);
+    if (activeSyncCount === 0) {
+        const el = document.getElementById('syncIndicator');
+        if (el) el.classList.remove('show');
+    }
 }
 
-// Фоновая отправка без блокировки UI. Возвращает Promise, но мы его не ждём.
+async function apiCall(method, payload = {}) {
+    syncStart();
+    try {
+        const body = Object.assign({}, payload, {
+            _method: method,
+            token: AUTH_TOKEN,
+            spreadsheetId: SPREADSHEET_ID
+        });
+        const res = await fetch(DEPLOYMENT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(body),
+            redirect: 'follow'
+        });
+        return await res.json();
+    } finally {
+        syncEnd();
+    }
+}
+
 function apiCallBg(method, payload = {}) {
     return apiCall(method, payload).catch(err => console.error('bg api error', err));
 }
@@ -288,7 +429,7 @@ function disconnectSpreadsheet() {
 }
 
 /* ============================================================
-   Палитра и звук
+   Палитра задач и звук
    ============================================================ */
 function initSidebarPalette() {
     const container = document.getElementById('sidebarPalette');
@@ -299,7 +440,7 @@ function initSidebarPalette() {
         cell.style.backgroundColor = color;
         if (idx === 0) cell.classList.add('selected');
         cell.onclick = () => {
-            document.querySelectorAll('.palette-cell').forEach(c => c.classList.remove('selected'));
+            document.querySelectorAll('#sidebarPalette .palette-cell').forEach(c => c.classList.remove('selected'));
             cell.classList.add('selected');
             document.getElementById('taskColor').value = color;
         };
@@ -331,7 +472,136 @@ function playNotificationSound() {
 }
 
 /* ============================================================
-   Загрузка и полный рендер (только при старте / сортировке / F5)
+   Календарь периодов
+   ============================================================ */
+let periods = JSON.parse(localStorage.getItem(PERIOD_STORAGE_KEY) || '[]');
+let calYear, calMonth;
+
+function savePeriods() { localStorage.setItem(PERIOD_STORAGE_KEY, JSON.stringify(periods)); }
+
+function initPeriodPalette() {
+    const container = document.getElementById('periodPalette');
+    if (!container) return;
+    container.innerHTML = '';
+    PALETTE_COLORS.forEach((color, idx) => {
+        const cell = document.createElement('div');
+        cell.className = 'palette-cell';
+        cell.style.backgroundColor = color;
+        if (idx === 1) cell.classList.add('selected');
+        cell.onclick = () => {
+            container.querySelectorAll('.palette-cell').forEach(c => c.classList.remove('selected'));
+            cell.classList.add('selected');
+            container.dataset.color = color;
+        };
+        container.appendChild(cell);
+    });
+    container.dataset.color = PALETTE_COLORS[1];
+}
+
+function addPeriod() {
+    const start = document.getElementById('periodStart').value;
+    const end = document.getElementById('periodEnd').value;
+    const label = document.getElementById('periodLabel').value.trim();
+    const color = document.getElementById('periodPalette').dataset.color || PALETTE_COLORS[1];
+    if (!start || !end) return alert('Укажите начало и конец периода');
+    if (new Date(start) > new Date(end)) return alert('Начало позже конца');
+    periods.push({ id: Date.now(), start, end, label: label || 'Период', color });
+    savePeriods();
+    document.getElementById('periodLabel').value = '';
+    renderPeriods();
+    renderCalendar();
+}
+
+function removePeriod(id) {
+    periods = periods.filter(p => p.id !== id);
+    savePeriods();
+    renderPeriods();
+    renderCalendar();
+}
+
+function renderPeriods() {
+    const list = document.getElementById('periodList');
+    if (!list) return;
+    list.innerHTML = '';
+    periods.slice().sort((a, b) => a.start.localeCompare(b.start)).forEach(p => {
+        const el = document.createElement('div');
+        el.className = 'period-item';
+        el.innerHTML = `
+            <span class="period-swatch" style="background:${p.color}"></span>
+            <span class="period-name" title="${p.label}">${p.label}</span>
+            <span class="period-dates">${p.start.slice(5)} – ${p.end.slice(5)}</span>
+            <button class="period-del" onclick="removePeriod(${p.id})">✕</button>`;
+        list.appendChild(el);
+    });
+}
+
+function getPeriodForDate(dateStr) {
+    return periods.find(p => dateStr >= p.start && dateStr <= p.end) || null;
+}
+
+function calPrevMonth() {
+    calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; }
+    renderCalendar();
+}
+function calNextMonth() {
+    calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; }
+    renderCalendar();
+}
+
+function renderCalendar() {
+    const grid = document.getElementById('calendarGrid');
+    const label = document.getElementById('calMonthLabel');
+    if (!grid || !label) return;
+
+    const months = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+    label.textContent = `${months[calMonth]} ${calYear}`;
+
+    const first = new Date(calYear, calMonth, 1);
+    const startDay = (first.getDay() + 6) % 7;
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+
+    const deadlineSet = new Set();
+    currentTasks.forEach(t => {
+        if (t.deadline) {
+            const d = new Date(t.deadline.replace(' ', 'T'));
+            if (!isNaN(d.getTime())) {
+                deadlineSet.add(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`);
+            }
+        }
+    });
+
+    const today = new Date();
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+
+    let html = '';
+    ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].forEach(w => html += `<div class="cal-weekday">${w}</div>`);
+    for (let i = 0; i < startDay; i++) html += `<div class="cal-day other-month"></div>`;
+
+    for (let d = 1; d <= daysInMonth; d++) {
+        const dateStr = `${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+        const period = getPeriodForDate(dateStr);
+        const classes = ['cal-day'];
+        if (dateStr === todayStr) classes.push('today');
+        if (deadlineSet.has(dateStr)) classes.push('has-deadline');
+        if (period) classes.push('has-period');
+        const style = period ? `background:${period.color};` : '';
+        const title = period ? ` title="${period.label}"` : '';
+        html += `<div class="${classes.join(' ')}" style="${style}"${title}>${d}</div>`;
+    }
+    grid.innerHTML = html;
+}
+
+function initCalendar() {
+    const now = new Date();
+    calYear = now.getFullYear();
+    calMonth = now.getMonth();
+    initPeriodPalette();
+    renderPeriods();
+    renderCalendar();
+}
+
+/* ============================================================
+   Загрузка и полный рендер
    ============================================================ */
 async function loadTasks() {
     try {
@@ -427,7 +697,11 @@ function renderTasks() {
         let commentsHtml = '';
         if (task.comments && task.comments.length > 0) {
             task.comments.forEach(c => {
-                commentsHtml += `<div class="comment-item"><div class="comment-content"><span class="comment-text">${c.text}</span><span class="comment-time">${c.time}</span></div><button class="btn-comment-del" onclick="event.stopPropagation();deleteComment(${task.id}, ${c.id})">✕</button></div>`;
+                let inner = `<div class="comment-content">`;
+                if (c.text) inner += `<span class="comment-text">${c.text}</span>`;
+                if (c.audio) inner += `<audio controls src="data:audio/webm;base64,${c.audio}" style="height:28px;max-width:220px;"></audio>`;
+                inner += `<span class="comment-time">${c.time}</span></div>`;
+                commentsHtml += `<div class="comment-item">${inner}<button class="btn-comment-del" onclick="event.stopPropagation();deleteComment(${task.id}, ${c.id})">✕</button></div>`;
             });
         }
 
@@ -457,6 +731,8 @@ function renderTasks() {
                 <div class="comments-list">${commentsHtml}</div>
                 <div class="comment-form">
                     <div class="comment-input" contenteditable="true" id="c-input-${task.id}" onkeydown="handleCommentKey(event, ${task.id})" placeholder="Комментарий..."></div>
+                    <button class="btn-mic" id="mic-btn-${task.id}" title="Голосовой ввод (речь → текст)" onclick="event.stopPropagation();toggleSpeechToText(${task.id})">🎤</button>
+                    <button class="btn-rec" id="rec-btn-${task.id}" title="Запись аудио (макс. 15 сек)" onclick="event.stopPropagation();toggleAudioRecord(${task.id})">⏺</button>
                     <button class="btn-comment" onclick="event.stopPropagation();addComment(${task.id})">→</button>
                 </div>
             </div>
@@ -475,10 +751,11 @@ function renderTasks() {
     });
 
     if (hasNewOverdue) playNotificationSound();
+    if (typeof renderCalendar === 'function') renderCalendar();
 }
 
 /* ============================================================
-   Точечное обновление DOM (без пересборки списка)
+   Точечное обновление DOM
    ============================================================ */
 function cardEl(taskId) {
     return document.querySelector(`.task-card[data-task-id="${taskId}"]`);
@@ -497,7 +774,7 @@ function setCardBg(taskId, color) {
 }
 
 /* ============================================================
-   Действия — оптимистичные, сервер в фоне
+   Действия над задачами
    ============================================================ */
 function toggleTaskStatus(id) {
     const task = currentTasks.find(t => t.id === id); if (!task) return;
@@ -545,11 +822,8 @@ function addTask() {
     t.innerHTML = ''; d.innerHTML = ''; dl.value = '';
     initSidebarPalette();
 
-    // Оптимистично: добавляем во временный список и сразу рисуем, но проще
-    // дождаться ответа (нужен id от сервера). Задача одна — 0.5с не критично.
     apiCall('POST', payload).then(res => {
         if (res && res.id) {
-            const now = new Date();
             currentTasks.unshift({
                 id: res.id,
                 title: payload.title,
@@ -569,12 +843,12 @@ function addComment(taskId) {
     const text = input.innerText.trim();
     input.innerHTML = '';
 
-    // Оптимистично: добавляем комментарий локально
     const task = currentTasks.find(t => t.id === taskId);
     if (!task) return;
     task.comments = task.comments || [];
     const tempId = -Date.now();
-    task.comments.push({ id: tempId, text: text, time: formatNowPretty() });
+    const timeStr = formatNowPretty();
+    task.comments.push({ id: tempId, text: text, time: timeStr });
 
     const card = cardEl(taskId);
     if (card) {
@@ -582,7 +856,7 @@ function addComment(taskId) {
         if (list) {
             const div = document.createElement('div');
             div.className = 'comment-item';
-            div.innerHTML = `<div class="comment-content"><span class="comment-text">${text}</span><span class="comment-time">${formatNowPretty()}</span></div><button class="btn-comment-del" onclick="event.stopPropagation();deleteComment(${taskId}, ${tempId})">✕</button>`;
+            div.innerHTML = `<div class="comment-content"><span class="comment-text">${text}</span><span class="comment-time">${timeStr}</span></div><button class="btn-comment-del" onclick="event.stopPropagation();deleteComment(${taskId}, ${tempId})">✕</button>`;
             list.appendChild(div);
         }
     }
@@ -614,14 +888,17 @@ function deleteComment(taskId, commentId) {
             items.forEach((it, idx) => {
                 if (idx === commentId - 1) it.remove();
             });
-            // для tempId (отрицательный) — просто перерисуем
-            if (commentId < 0) {
-                const fresh = task && task.comments ? task.comments : [];
+            if (commentId < 0 && task) {
+                const fresh = task.comments || [];
                 list.innerHTML = '';
                 fresh.forEach(c => {
+                    let inner = `<div class="comment-content">`;
+                    if (c.text) inner += `<span class="comment-text">${c.text}</span>`;
+                    if (c.audio) inner += `<audio controls src="data:audio/webm;base64,${c.audio}" style="height:28px;max-width:220px;"></audio>`;
+                    inner += `<span class="comment-time">${c.time}</span></div>`;
                     const div = document.createElement('div');
                     div.className = 'comment-item';
-                    div.innerHTML = `<div class="comment-content"><span class="comment-text">${c.text}</span><span class="comment-time">${c.time}</span></div><button class="btn-comment-del" onclick="event.stopPropagation();deleteComment(${taskId}, ${c.id})">✕</button>`;
+                    div.innerHTML = `${inner}<button class="btn-comment-del" onclick="event.stopPropagation();deleteComment(${taskId}, ${c.id})">✕</button>`;
                     list.appendChild(div);
                 });
             }
@@ -644,16 +921,15 @@ function updateTaskInline(id, el, field) {
 
 function updateTaskDeadlineInline(id, val) {
     const task = currentTasks.find(t => t.id === id); if (!task) return;
-    
+
     const formatted = val ? val.replace('T', ' ') + ':00' : null;
     task.deadline = formatted;
 
-    // Мгновенно обновляем визуал (рамку)
     const card = cardEl(id);
     if (card) {
         const isOverdue = formatted && new Date(formatted) < new Date();
         const dateInput = card.querySelector('input[type="datetime-local"]');
-        
+
         if (isOverdue) {
             card.classList.add('overdue');
             card.style.borderColor = 'var(--overdue-border)';
@@ -671,8 +947,8 @@ function updateTaskDeadlineInline(id, val) {
         }
     }
 
-    // Отправляем на сервер в фоне
     apiCallBg('PUT', { id: task.id, deadline: formatted });
+    renderCalendar();
 }
 
 function deleteTask(id) {
@@ -681,13 +957,18 @@ function deleteTask(id) {
     const card = cardEl(id);
     if (card) card.remove();
     apiCallBg('DELETE', { id: id });
+    renderCalendar();
 }
 
 function exportToExcel() {
     let csvContent = "\uFEFFID;Название;Описание;Дедлайн;Чекбокс;Статус-Текст;Комментарии\n";
     currentTasks.forEach(task => {
         let commTexts = [];
-        if (task.comments) task.comments.forEach(c => commTexts.push(`[${c.time}] ${c.text.replace(/<[^>]*>/g, '')}`));
+        if (task.comments) task.comments.forEach(c => {
+            const t = c.text ? c.text.replace(/<[^>]*>/g, '') : '';
+            const a = c.audio ? '[аудио]' : '';
+            commTexts.push(`[${c.time}] ${t} ${a}`.trim());
+        });
         let cleanTitle = (task.title || "").replace(/<[^>]*>/g, '');
         let cleanDesc = (task.description || "").replace(/<[^>]*>/g, '');
         const state = parseTaskStatus(task.status);
@@ -701,19 +982,164 @@ function exportToExcel() {
 }
 
 /* ============================================================
-   Старт + тихий автоопрос (только когда вкладка видима)
+   Speech-to-text
+   ============================================================ */
+let speechRec = null;
+let speechTaskId = null;
+
+function toggleSpeechToText(taskId) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+        alert('Ваш браузер не поддерживает распознавание речи.');
+        return;
+    }
+    const btn = document.getElementById(`mic-btn-${taskId}`);
+    const input = document.getElementById(`c-input-${taskId}`);
+
+    if (speechRec && speechTaskId === taskId) {
+        try { speechRec.stop(); } catch (e) {}
+        return;
+    }
+    if (speechRec) { try { speechRec.stop(); } catch (e) {} }
+
+    speechRec = new SR();
+    speechRec.lang = 'ru-RU';
+    speechRec.interimResults = false;
+    speechRec.continuous = false;
+    speechRec.onresult = (e) => {
+        let txt = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+            txt += e.results[i][0].transcript;
+        }
+        if (input) input.innerText = (input.innerText ? input.innerText + ' ' : '') + txt.trim();
+    };
+    speechRec.onerror = (e) => console.warn('Speech error', e.error);
+    speechRec.onend = () => {
+        speechRec = null; speechTaskId = null;
+        if (btn) btn.classList.remove('active');
+    };
+    speechTaskId = taskId;
+    btn.classList.add('active');
+    speechRec.start();
+}
+
+/* ============================================================
+   Аудиозапись (base64, макс 15 сек)
+   ============================================================ */
+const MAX_AUDIO_MS = 15000;
+const audioStates = {};
+
+async function toggleAudioRecord(taskId) {
+    const btn = document.getElementById(`rec-btn-${taskId}`);
+    const form = btn.parentElement;
+    const state = audioStates[taskId];
+
+    if (state && state.recorder && state.recorder.state === 'recording') {
+        try { state.recorder.stop(); } catch (e) {}
+        return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert('Микрофон недоступен в этом браузере.');
+        return;
+    }
+
+    let stream;
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+        alert('Не удалось получить доступ к микрофону: ' + e.message);
+        return;
+    }
+
+    const chunks = [];
+    const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+    const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    audioStates[taskId] = { recorder, chunks, timer: null, timerEl: null };
+
+    const timerEl = document.createElement('span');
+    timerEl.className = 'rec-timer';
+    timerEl.textContent = '0:00';
+    form.insertBefore(timerEl, btn);
+    audioStates[taskId].timerEl = timerEl;
+
+    const startTime = Date.now();
+    audioStates[taskId].timer = setInterval(() => {
+        const elapsed = Date.now() - startTime;
+        const s = Math.floor(elapsed / 1000);
+        timerEl.textContent = `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+        if (elapsed >= MAX_AUDIO_MS) {
+            try { recorder.stop(); } catch (e) {}
+        }
+    }, 200);
+
+    recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+    recorder.onstop = () => {
+        clearInterval(audioStates[taskId].timer);
+        if (timerEl && timerEl.parentElement) timerEl.remove();
+        btn.classList.remove('active');
+        stream.getTracks().forEach(t => t.stop());
+
+        const blob = new Blob(chunks, { type: mime || 'audio/webm' });
+        if (blob.size === 0) return;
+        const reader = new FileReader();
+        reader.onloadend = () => {
+            const base64 = String(reader.result).split(',')[1];
+            addAudioComment(taskId, base64);
+        };
+        reader.readAsDataURL(blob);
+    };
+
+    btn.classList.add('active');
+    recorder.start();
+}
+
+function addAudioComment(taskId, base64) {
+    const task = currentTasks.find(t => t.id === taskId);
+    if (!task) return;
+    task.comments = task.comments || [];
+    const tempId = -Date.now();
+    const timeStr = formatNowPretty();
+    task.comments.push({ id: tempId, text: '', time: timeStr, audio: base64 });
+
+    const card = cardEl(taskId);
+    if (card) {
+        const list = card.querySelector('.comments-list');
+        if (list) {
+            const div = document.createElement('div');
+            div.className = 'comment-item';
+            div.innerHTML = `<div class="comment-content">
+                <span class="comment-text">🎧 Голосовой комментарий</span>
+                <audio controls src="data:audio/webm;base64,${base64}" style="height:28px;max-width:220px;"></audio>
+                <span class="comment-time">${timeStr}</span>
+            </div>
+            <button class="btn-comment-del" onclick="event.stopPropagation();deleteComment(${taskId}, ${tempId})">✕</button>`;
+            list.appendChild(div);
+        }
+    }
+
+    apiCallBg('PUT', {
+        id: taskId,
+        comment_action: 'add',
+        comment_text: '',
+        comment_audio: base64
+    });
+}
+
+/* ============================================================
+   Старт + автоопрос
    ============================================================ */
 (async function boot() {
     if (!SPREADSHEET_ID) {
         await askForSpreadsheetId();
     }
     initSidebarPalette();
+    initCalendar();
     await loadTasks();
 
     let lastPoll = Date.now();
     setInterval(() => {
         if (document.visibilityState !== 'visible') return;
-        // не перезагружаем, если пользователь сейчас что-то печатает
         const ae = document.activeElement;
         if (ae && (ae.isContentEditable || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
         if (Date.now() - lastPoll < 60000) return;
