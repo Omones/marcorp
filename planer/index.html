@@ -16,6 +16,7 @@
             --overdue-border: #9c1c26;
             --excel-bg: #1f7246;
         }
+        * { box-sizing: border-box; }
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             background: var(--bg);
@@ -24,15 +25,119 @@
             padding: 15px;
             overflow-x: hidden;
         }
-        .app-layout { display: flex; gap: 15px; max-width: 1500px; margin: 0 auto; width: 100%; }
-        .sidebar { flex: 0 0 280px; }
-        .main-content { flex: 1; min-width: 0; }
-        h2, h3 { font-weight: 500; letter-spacing: 0.5px; margin-top: 0; margin-bottom: 15px; font-size: 18px; }
-        .form-group {
-            display: flex; flex-direction: column; gap: 10px;
-            background: var(--card); padding: 15px; border-radius: 6px;
-            border: 1px solid var(--border); position: sticky; top: 15px;
+        .app-layout {
+            display: flex;
+            gap: 15px;
+            max-width: 1500px;
+            margin: 0 auto;
+            width: 100%;
+            align-items: flex-start;
         }
+
+        /* ===== Сайдбар: sticky, адаптивный ===== */
+        .sidebar {
+            flex: 0 0 300px;
+            width: 300px;
+            position: sticky;
+            top: 15px;
+            max-height: calc(100vh - 30px);
+            overflow-y: auto;
+            overflow-x: hidden;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            padding-right: 4px;
+            scrollbar-width: thin;
+            scrollbar-color: #3a3b45 transparent;
+        }
+        .sidebar::-webkit-scrollbar { width: 6px; }
+        .sidebar::-webkit-scrollbar-thumb { background: #3a3b45; border-radius: 3px; }
+
+        .main-content { flex: 1; min-width: 0; }
+
+        h2, h3 { font-weight: 500; letter-spacing: 0.5px; margin-top: 0; margin-bottom: 15px; font-size: 18px; }
+
+        /* ===== Календарь ===== */
+        .calendar-panel {
+            background: var(--card); padding: 15px;
+            border-radius: 6px; border: 1px solid var(--border);
+            flex-shrink: 0;
+        }
+        .calendar-nav {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 8px;
+        }
+        .calendar-nav .btn-ghost { padding: 4px 10px; }
+        .calendar-grid {
+            display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px;
+            font-size: 11px;
+        }
+        .cal-day {
+            aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+            border-radius: 4px; cursor: default; color: var(--text-secondary);
+            border: 1px solid transparent; position: relative; min-width: 0;
+        }
+        .cal-day.other-month { opacity: .3; }
+        .cal-day.today { border-color: var(--text); font-weight: bold; color: var(--text); }
+        .cal-day.has-deadline::after {
+            content: ''; position: absolute; bottom: 3px; left: 50%;
+            transform: translateX(-50%); width: 4px; height: 4px; border-radius: 50%;
+            background: #ff4a6b;
+        }
+        .cal-day.has-period { color: #111; font-weight: 600; }
+        .cal-weekday {
+            font-size: 10px; color: var(--text-secondary); text-align: center;
+            padding: 4px 0; font-weight: 600;
+        }
+        .period-form {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px;
+        }
+        .period-form input {
+            padding: 6px 8px; background: #131417; color: var(--text);
+            border: 1px solid var(--border); border-radius: 4px; font-size: 11px;
+            outline: none; min-width: 0;
+        }
+        .period-form button { grid-column: span 2; padding: 8px; font-size: 12px; }
+        .period-list {
+            display: flex; flex-direction: column; gap: 4px; margin-top: 10px;
+            max-height: 140px; overflow-y: auto;
+        }
+        .period-item {
+            display: flex; align-items: center; gap: 6px; padding: 4px 8px;
+            background: #131417; border-radius: 4px; font-size: 11px;
+        }
+        .period-swatch { width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
+        .period-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .period-dates { color: var(--text-secondary); font-size: 10px; }
+        .period-del {
+            background: none; border: none; color: var(--text-secondary);
+            cursor: pointer; padding: 0 4px; font-size: 12px;
+        }
+        .period-del:hover { color: var(--primary); }
+
+        /* ===== Форма создания (спойлер) ===== */
+        .create-panel {
+            background: var(--card); border-radius: 6px;
+            border: 1px solid var(--border); overflow: hidden;
+            flex-shrink: 0;
+        }
+        .create-panel > summary {
+            list-style: none; cursor: pointer; padding: 12px 15px;
+            font-weight: 500; font-size: 15px; user-select: none;
+            display: flex; align-items: center; justify-content: space-between;
+            transition: background .15s;
+        }
+        .create-panel > summary::-webkit-details-marker { display: none; }
+        .create-panel > summary:hover { background: #23242b; }
+        .create-panel > summary .chevron {
+            transition: transform .2s; display: inline-block; color: var(--text-secondary);
+        }
+        .create-panel[open] > summary .chevron { transform: rotate(90deg); }
+        .create-panel .form-group {
+            display: flex; flex-direction: column; gap: 10px;
+            padding: 0 15px 15px 15px;
+        }
+
         .rich-input {
             background: #131417; color: var(--text); padding: 8px 12px;
             border: 1px solid var(--border); border-radius: 4px; font-size: 13px;
@@ -49,6 +154,7 @@
         input[type="datetime-local"], select {
             background: #131417; color: var(--text); padding: 8px 12px;
             border: 1px solid var(--border); border-radius: 4px; font-size: 13px; outline: none;
+            max-width: 100%;
         }
         button {
             background: var(--primary); color: white; border: none; padding: 10px;
@@ -59,10 +165,10 @@
         .toolbar {
             display: flex; justify-content: space-between; align-items: center;
             margin-bottom: 10px; background: var(--card); padding: 10px 15px;
-            border-radius: 6px; border: 1px solid var(--border);
+            border-radius: 6px; border: 1px solid var(--border); flex-wrap: wrap; gap: 8px;
         }
         .toolbar h2 { margin: 0; }
-        .toolbar-right { display: flex; align-items: center; gap: 10px; }
+        .toolbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
         .btn-excel { background: var(--excel-bg); padding: 8px 12px; font-size: 13px; }
         .btn-ghost {
             background: transparent; color: var(--text-secondary);
@@ -77,10 +183,10 @@
         .task-card.overdue { border-color: var(--overdue-border) !important; background-image: linear-gradient(rgba(255,0,0,0.04), rgba(255,0,0,0.04)); }
         .task-row {
             display: flex; align-items: center; justify-content: space-between;
-            gap: 12px; width: 100%;
+            gap: 12px; width: 100%; flex-wrap: wrap;
         }
         .task-main-info {
-            display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0;
+            display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; flex-wrap: wrap;
         }
         .status-circle-container {
             display: flex; align-items: center; gap: 6px; flex-shrink: 0;
@@ -136,8 +242,8 @@
         .comment-time { color: var(--text-secondary); font-size: 10px; flex-shrink: 0; }
         .btn-comment-del { background: none; color: var(--text-secondary); border: none; padding: 0 2px; font-size: 11px; cursor: pointer; }
         .btn-comment-del:hover { color: var(--primary); }
-        .comment-form { display: flex; gap: 6px; width: 100%; align-items: flex-end; margin-top: auto; }
-        .comment-input { flex: 1; padding: 6px 10px; font-size: 12px; background: #131417; min-width: 0; min-height: 32px; max-height: 100px; overflow-y: auto; box-sizing: border-box; font-family: inherit; border: 1px solid var(--border); border-radius: 4px; outline: none; color: var(--text); }
+        .comment-form { display: flex; gap: 6px; width: 100%; align-items: flex-end; margin-top: auto; flex-wrap: wrap; }
+        .comment-input { flex: 1; padding: 6px 10px; font-size: 12px; background: #131417; min-width: 120px; min-height: 32px; max-height: 100px; overflow-y: auto; box-sizing: border-box; font-family: inherit; border: 1px solid var(--border); border-radius: 4px; outline: none; color: var(--text); }
         .comment-input:focus { border-color: var(--primary); }
 
         .btn-mic, .btn-rec {
@@ -158,14 +264,9 @@
             font-size: 11px; color: #ff4a6b; font-weight: bold;
             align-self: center; min-width: 36px;
         }
-        .audio-preview {
-            display: flex; align-items: center; gap: 6px; margin-top: 4px;
-            font-size: 11px; color: var(--text-secondary);
-        }
-        .audio-preview audio { height: 26px; max-width: 200px; }
 
-        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; z-index: 9999; }
-        .modal-box { background: var(--card); padding: 24px; border-radius: 8px; max-width: 480px; width: calc(100% - 40px); border: 1px solid var(--border); color: var(--text); }
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 10px; }
+        .modal-box { background: var(--card); padding: 24px; border-radius: 8px; max-width: 480px; width: 100%; border: 1px solid var(--border); color: var(--text); }
         .modal-box h3 { margin-top: 0; }
         .modal-box p { color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
         .modal-box code { background: #131417; padding: 1px 5px; border-radius: 3px; }
@@ -192,62 +293,25 @@
         }
         @keyframes spin { to { transform: rotate(360deg); } }
 
-        /* Calendar */
-        .calendar-panel {
-            margin-top: 18px; background: var(--card); padding: 15px;
-            border-radius: 6px; border: 1px solid var(--border);
+        /* ===== Адаптив ===== */
+        @media (max-width: 900px) {
+            .app-layout { flex-direction: column; }
+            .sidebar {
+                position: static;
+                width: 100%;
+                flex: none;
+                max-height: none;
+                overflow: visible;
+                padding-right: 0;
+            }
+            .main-content { width: 100%; }
         }
-        .calendar-nav {
-            display: flex; justify-content: space-between; align-items: center;
-            margin-bottom: 8px;
+        @media (max-width: 480px) {
+            body { padding: 10px; }
+            .toolbar { flex-direction: column; align-items: stretch; }
+            .toolbar-right { justify-content: space-between; }
+            .editable-title { min-width: 100px; max-width: 100%; }
         }
-        .calendar-nav .btn-ghost { padding: 4px 10px; }
-        .calendar-grid {
-            display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px;
-            font-size: 11px;
-        }
-        .cal-day {
-            aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
-            border-radius: 4px; cursor: default; color: var(--text-secondary);
-            border: 1px solid transparent; position: relative;
-        }
-        .cal-day.other-month { opacity: .3; }
-        .cal-day.today { border-color: var(--text); font-weight: bold; color: var(--text); }
-        .cal-day.has-deadline::after {
-            content: ''; position: absolute; bottom: 3px; left: 50%;
-            transform: translateX(-50%); width: 4px; height: 4px; border-radius: 50%;
-            background: #ff4a6b;
-        }
-        .cal-day.has-period { color: #111; font-weight: 600; }
-        .cal-weekday {
-            font-size: 10px; color: var(--text-secondary); text-align: center;
-            padding: 4px 0; font-weight: 600;
-        }
-        .period-form {
-            display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px;
-        }
-        .period-form input {
-            padding: 6px 8px; background: #131417; color: var(--text);
-            border: 1px solid var(--border); border-radius: 4px; font-size: 11px;
-            outline: none; min-width: 0;
-        }
-        .period-form button { grid-column: span 2; padding: 8px; }
-        .period-list {
-            display: flex; flex-direction: column; gap: 4px; margin-top: 10px;
-            max-height: 180px; overflow-y: auto;
-        }
-        .period-item {
-            display: flex; align-items: center; gap: 6px; padding: 4px 8px;
-            background: #131417; border-radius: 4px; font-size: 11px;
-        }
-        .period-swatch { width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
-        .period-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .period-dates { color: var(--text-secondary); font-size: 10px; }
-        .period-del {
-            background: none; border: none; color: var(--text-secondary);
-            cursor: pointer; padding: 0 4px; font-size: 12px;
-        }
-        .period-del:hover { color: var(--primary); }
     </style>
 </head>
 <body>
@@ -259,20 +323,9 @@
 
 <div class="app-layout">
     <div class="sidebar">
-        <h3>➕ Новая задача</h3>
-        <div class="form-group">
-            <div id="title" class="rich-input" contenteditable="true" placeholder="Название задачи"></div>
-            <div id="desc" class="rich-input" contenteditable="true" placeholder="Краткое описание" style="min-height: 60px;"></div>
-            <input type="datetime-local" id="deadline">
-            <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: -4px;">Цвет карточки:</div>
-            <div class="palette-container" id="sidebarPalette"></div>
-            <input type="hidden" id="taskColor" value="">
-            <button onclick="addTask()">Создать</button>
-            <button class="btn-ghost" onclick="disconnectSpreadsheet()" title="Забыть таблицу и ввести другую">Сменить таблицу</button>
-        </div>
-
+        <!-- КАЛЕНДАРЬ СВЕРХУ -->
         <div class="calendar-panel">
-            <h3 style="margin-top:0;">📅 Периоды</h3>
+            <h3 style="margin-top:0; margin-bottom:10px;">📅 Периоды</h3>
             <div class="calendar-nav">
                 <button class="btn-ghost" onclick="calPrevMonth()">◀</button>
                 <span id="calMonthLabel" style="font-size:13px;font-weight:500;"></span>
@@ -288,7 +341,26 @@
             </div>
             <div class="period-list" id="periodList"></div>
         </div>
+
+        <!-- ФОРМА СОЗДАНИЯ ПОД СПОЙЛЕРОМ -->
+        <details class="create-panel">
+            <summary>
+                <span>➕ Новая задача</span>
+                <span class="chevron">▶</span>
+            </summary>
+            <div class="form-group">
+                <div id="title" class="rich-input" contenteditable="true" placeholder="Название задачи"></div>
+                <div id="desc" class="rich-input" contenteditable="true" placeholder="Краткое описание" style="min-height: 60px;"></div>
+                <input type="datetime-local" id="deadline">
+                <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: -4px;">Цвет карточки:</div>
+                <div class="palette-container" id="sidebarPalette"></div>
+                <input type="hidden" id="taskColor" value="">
+                <button onclick="addTask()">Создать</button>
+                <button class="btn-ghost" onclick="disconnectSpreadsheet()" title="Забыть таблицу и ввести другую">Сменить таблицу</button>
+            </div>
+        </details>
     </div>
+
     <div class="main-content">
         <div class="toolbar">
             <h2>🎯 Панель задач</h2>
