@@ -34,7 +34,6 @@
             align-items: flex-start;
         }
 
-        /* ===== Сайдбар: sticky, адаптивный ===== */
         .sidebar {
             flex: 0 0 300px;
             width: 300px;
@@ -57,7 +56,6 @@
 
         h2, h3 { font-weight: 500; letter-spacing: 0.5px; margin-top: 0; margin-bottom: 15px; font-size: 18px; }
 
-        /* ===== Календарь ===== */
         .calendar-panel {
             background: var(--card); padding: 15px;
             border-radius: 6px; border: 1px solid var(--border);
@@ -76,15 +74,21 @@
             aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
             border-radius: 4px; cursor: default; color: var(--text-secondary);
             border: 1px solid transparent; position: relative; min-width: 0;
+            overflow: hidden;
         }
         .cal-day.other-month { opacity: .3; }
         .cal-day.today { border-color: var(--text); font-weight: bold; color: var(--text); }
         .cal-day.has-deadline::after {
             content: ''; position: absolute; bottom: 3px; left: 50%;
             transform: translateX(-50%); width: 4px; height: 4px; border-radius: 50%;
-            background: #ff4a6b;
+            background: #ff4a6b; z-index: 2;
         }
-        .cal-day.has-period { color: #111; font-weight: 600; }
+        .cal-day.has-period { color: #111; font-weight: 600; text-shadow: 0 0 2px rgba(255,255,255,.3); }
+        .cal-day.multi-period { color: #fff; text-shadow: 0 0 3px rgba(0,0,0,.9); }
+        .cal-day .fill-layer { position: absolute; inset: 0; z-index: 0; border-radius: 4px; }
+        .cal-day > *:not(.fill-layer) { position: relative; z-index: 1; }
+        .cal-day { isolation: isolate; }
+
         .cal-weekday {
             font-size: 10px; color: var(--text-secondary); text-align: center;
             padding: 4px 0; font-weight: 600;
@@ -115,7 +119,6 @@
         }
         .period-del:hover { color: var(--primary); }
 
-        /* ===== Форма создания (спойлер) ===== */
         .create-panel {
             background: var(--card); border-radius: 6px;
             border: 1px solid var(--border); overflow: hidden;
@@ -276,7 +279,6 @@
         .modal-actions button { flex: 1; }
         .modal-error { color: #ff4a6b; font-size: 12px; margin-top: 10px; min-height: 16px; }
 
-        /* Sync indicator */
         .sync-indicator {
             display: none; align-items: center; gap: 8px;
             background: #20222a; border: 1px solid #3e424c;
@@ -293,7 +295,6 @@
         }
         @keyframes spin { to { transform: rotate(360deg); } }
 
-        /* ===== Адаптив ===== */
         @media (max-width: 900px) {
             .app-layout { flex-direction: column; }
             .sidebar {
@@ -323,7 +324,6 @@
 
 <div class="app-layout">
     <div class="sidebar">
-        <!-- КАЛЕНДАРЬ СВЕРХУ -->
         <div class="calendar-panel">
             <h3 style="margin-top:0; margin-bottom:10px;">📅 Периоды</h3>
             <div class="calendar-nav">
@@ -342,7 +342,6 @@
             <div class="period-list" id="periodList"></div>
         </div>
 
-        <!-- ФОРМА СОЗДАНИЯ ПОД СПОЙЛЕРОМ -->
         <details class="create-panel">
             <summary>
                 <span>➕ Новая задача</span>
@@ -383,12 +382,14 @@
 const DEPLOYMENT_URL = 'https://script.google.com/macros/s/AKfycbxGpVq2N-vU4SPwXtJRPrC174780v6YgE5TI2ceP8IFaouenKKSEiUT6JlAU9s3pmhhEA/exec';
 const AUTH_TOKEN = 'MarcorpSecureKey2026';
 const STORAGE_KEY = 'planer_spreadsheet_id';
-const PERIOD_STORAGE_KEY = 'planer_periods_v1';
 
 let SPREADSHEET_ID = localStorage.getItem(STORAGE_KEY) || '';
 let currentTasks = [];
 let activeTaskId = null;
 let playedDeadlines = new Set();
+
+// Периоды календаря — теперь в Google-таблице (лист "Календарь")
+let periods = [];
 
 const PALETTE_COLORS = [
     '#1e1f25', '#b90f2d', '#1f7246', '#0f6cb9', '#b98c0f',
@@ -544,12 +545,30 @@ function playNotificationSound() {
 }
 
 /* ============================================================
-   Календарь периодов
+   Календарь периодов (данные в Google-таблице)
    ============================================================ */
-let periods = JSON.parse(localStorage.getItem(PERIOD_STORAGE_KEY) || '[]');
 let calYear, calMonth;
 
-function savePeriods() { localStorage.setItem(PERIOD_STORAGE_KEY, JSON.stringify(periods)); }
+async function loadPeriods() {
+    try {
+        const data = await apiCall('GET_PERIODS');
+        if (Array.isArray(data)) {
+            periods = data;
+        } else if (data && data.error) {
+            console.error('loadPeriods error:', data.error);
+            periods = [];
+        }
+    } catch (e) {
+        console.error('loadPeriods network error:', e);
+        periods = [];
+    }
+    renderPeriods();
+    renderCalendar();
+}
+
+function savePeriodsToServer() {
+    return apiCallBg('PUT_PERIODS', { periods: periods });
+}
 
 function initPeriodPalette() {
     const container = document.getElementById('periodPalette');
@@ -578,17 +597,17 @@ function addPeriod() {
     if (!start || !end) return alert('Укажите начало и конец периода');
     if (new Date(start) > new Date(end)) return alert('Начало позже конца');
     periods.push({ id: Date.now(), start, end, label: label || 'Период', color });
-    savePeriods();
     document.getElementById('periodLabel').value = '';
     renderPeriods();
     renderCalendar();
+    savePeriodsToServer();
 }
 
 function removePeriod(id) {
-    periods = periods.filter(p => p.id !== id);
-    savePeriods();
+    periods = periods.filter(p => String(p.id) !== String(id));
     renderPeriods();
     renderCalendar();
+    savePeriodsToServer();
 }
 
 function renderPeriods() {
@@ -598,17 +617,14 @@ function renderPeriods() {
     periods.slice().sort((a, b) => a.start.localeCompare(b.start)).forEach(p => {
         const el = document.createElement('div');
         el.className = 'period-item';
+        const fmt = s => s ? `${s.slice(8,10)}.${s.slice(5,7)}` : '';
         el.innerHTML = `
             <span class="period-swatch" style="background:${p.color}"></span>
             <span class="period-name" title="${p.label}">${p.label}</span>
-            <span class="period-dates">${p.start.slice(5)} – ${p.end.slice(5)}</span>
-            <button class="period-del" onclick="removePeriod(${p.id})">✕</button>`;
+            <span class="period-dates">${fmt(p.start)} – ${fmt(p.end)}</span>
+            <button class="period-del" onclick="removePeriod('${p.id}')">✕</button>`;
         list.appendChild(el);
     });
-}
-
-function getPeriodForDate(dateStr) {
-    return periods.find(p => dateStr >= p.start && dateStr <= p.end) || null;
 }
 
 function calPrevMonth() {
@@ -632,14 +648,16 @@ function renderCalendar() {
     const startDay = (first.getDay() + 6) % 7;
     const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
 
-    const deadlineSet = new Set();
+    // карта дедлайнов: dateStr -> [titles]
+    const deadlineMap = {};
     currentTasks.forEach(t => {
-        if (t.deadline) {
-            const d = new Date(t.deadline.replace(' ', 'T'));
-            if (!isNaN(d.getTime())) {
-                deadlineSet.add(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`);
-            }
-        }
+        if (!t.deadline) return;
+        const d = new Date(t.deadline.replace(' ', 'T'));
+        if (isNaN(d.getTime())) return;
+        const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+        if (!deadlineMap[key]) deadlineMap[key] = [];
+        const cleanTitle = (t.title || '').replace(/<[^>]*>/g, '').trim() || '(без названия)';
+        deadlineMap[key].push(cleanTitle);
     });
 
     const today = new Date();
@@ -651,14 +669,43 @@ function renderCalendar() {
 
     for (let d = 1; d <= daysInMonth; d++) {
         const dateStr = `${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-        const period = getPeriodForDate(dateStr);
+
+        const dayPeriods = periods.filter(p => dateStr >= p.start && dateStr <= p.end);
+        const tasksForDay = deadlineMap[dateStr] || [];
+
         const classes = ['cal-day'];
         if (dateStr === todayStr) classes.push('today');
-        if (deadlineSet.has(dateStr)) classes.push('has-deadline');
-        if (period) classes.push('has-period');
-        const style = period ? `background:${period.color};` : '';
-        const title = period ? ` title="${period.label}"` : '';
-        html += `<div class="${classes.join(' ')}" style="${style}"${title}>${d}</div>`;
+        if (tasksForDay.length) classes.push('has-deadline');
+
+        const tooltipParts = [];
+        if (tasksForDay.length) {
+            tooltipParts.push('Задачи:\n• ' + tasksForDay.join('\n• '));
+        }
+        if (dayPeriods.length) {
+            tooltipParts.push('Периоды:\n• ' + dayPeriods.map(p => p.label).join('\n• '));
+        }
+        const titleAttr = tooltipParts.length
+            ? ` title="${tooltipParts.join('\n\n').replace(/"/g, '&quot;')}"`
+            : '';
+
+        let fillStyle = '';
+        let fillLayer = '';
+        if (dayPeriods.length === 1) {
+            classes.push('has-period');
+            fillStyle = `background:${dayPeriods[0].color};`;
+        } else if (dayPeriods.length > 1) {
+            classes.push('multi-period');
+            const n = dayPeriods.length;
+            const linearStops = [];
+            dayPeriods.forEach((p, i) => {
+                const a = (100 / n) * i;
+                const b = (100 / n) * (i + 1);
+                linearStops.push(`${p.color} ${a}%`, `${p.color} ${b}%`);
+            });
+            fillLayer = `<div class="fill-layer" style="background: linear-gradient(135deg, ${linearStops.join(', ')});"></div>`;
+        }
+
+        html += `<div class="${classes.join(' ')}"${titleAttr} style="${fillStyle}">${fillLayer}<span>${d}</span></div>`;
     }
     grid.innerHTML = html;
 }
@@ -668,12 +715,11 @@ function initCalendar() {
     calYear = now.getFullYear();
     calMonth = now.getMonth();
     initPeriodPalette();
-    renderPeriods();
-    renderCalendar();
+    // Данные периодов загрузятся асинхронно из таблицы
 }
 
 /* ============================================================
-   Загрузка и полный рендер
+   Загрузка и полный рендер задач
    ============================================================ */
 async function loadTasks() {
     try {
@@ -1207,6 +1253,7 @@ function addAudioComment(taskId, base64) {
     }
     initSidebarPalette();
     initCalendar();
+    await loadPeriods();
     await loadTasks();
 
     let lastPoll = Date.now();
@@ -1217,6 +1264,7 @@ function addAudioComment(taskId, base64) {
         if (Date.now() - lastPoll < 60000) return;
         lastPoll = Date.now();
         loadTasks();
+        loadPeriods();
     }, 5000);
 })();
 </script>
