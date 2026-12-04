@@ -188,7 +188,6 @@
             border-color: var(--overdue-border) !important;
             background-image: linear-gradient(rgba(255,0,0,0.04), rgba(255,0,0,0.04));
         }
-        /* Пульсирующая красная полоса по периметру для задачи с просроченным комментарием */
         .task-card.has-overdue-comment::before {
             content: '';
             position: absolute;
@@ -275,17 +274,29 @@
             50%      { box-shadow: 0 0 6px 1px rgba(255, 74, 107, 0.55); border-color: rgba(255, 74, 107, 1); }
         }
         .comment-content { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-        .comment-text { color: var(--text); word-break: break-all; white-space: pre-wrap; }
+        .comment-text {
+            color: var(--text); word-break: break-all; white-space: pre-wrap;
+            border: 1px solid transparent; border-radius: 3px; padding: 1px 3px; outline: none;
+            transition: background .15s, border-color .15s;
+        }
+        .comment-text:hover { border-color: #2a2b30; }
+        .comment-text:focus { background: #0e0f12; border-color: var(--primary); }
         .comment-time { color: var(--text-secondary); font-size: 10px; flex-shrink: 0; }
         .comment-deadline {
             display: inline-flex; align-items: center; gap: 4px;
             font-size: 10px; color: var(--text-secondary);
             padding: 1px 5px; border-radius: 3px; background: #1c1d22;
             border: 1px solid var(--border); width: fit-content; margin-top: 2px;
-            cursor: pointer;
+            cursor: pointer; user-select: none;
         }
         .comment-deadline:hover { border-color: var(--text); }
         .comment-deadline.overdue { color: #ff4a6b; border-color: var(--overdue-border); }
+        .comment-deadline-input {
+            display: inline-block; padding: 2px 6px; font-size: 11px;
+            background: #131417; color: var(--text); border: 1px solid var(--primary);
+            border-radius: 3px; outline: none; margin-top: 2px;
+            max-width: 200px;
+        }
         .btn-comment-del { background: none; color: var(--text-secondary); border: none; padding: 0 2px; font-size: 11px; cursor: pointer; }
         .btn-comment-del:hover { color: var(--primary); }
 
@@ -848,6 +859,46 @@ function formatCommentDeadlineShort(deadlineStr) {
     return `${pad(d.getDate())}.${pad(d.getMonth()+1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function toLocalInputValue(deadlineStr) {
+    const d = parseCommentDeadline(deadlineStr);
+    if (!d) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/* ---------- комментарии: рендер одного ---------- */
+function commentItemHtml(taskId, c, now) {
+    const cDl = parseCommentDeadline(c.deadline);
+    const cOverdue = cDl && cDl < now;
+    let inner = `<div class="comment-content">`;
+    // Текст редактируется по клику
+    inner += `<span class="comment-text" contenteditable="true"
+                onblur="updateCommentText(${taskId}, ${c.id}, this)"
+                onkeydown="handleCommentTextKey(event, ${taskId}, ${c.id}, this)"
+              >${c.text || ''}</span>`;
+    if (c.audio) inner += `<audio controls src="data:audio/webm;base64,${c.audio}" style="height:28px;max-width:220px;"></audio>`;
+    inner += `<span class="comment-time">${c.time}</span>`;
+    // Бейдж дедлайна (или "+ напоминание")
+    const cls = cOverdue ? 'comment-deadline overdue' : 'comment-deadline';
+    if (c.deadline) {
+        inner += `<span class="${cls}" data-cdl="${c.id}"
+                    title="Нажмите, чтобы изменить напоминание"
+                    onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${c.id}, this)"
+                  >⏰ ${formatCommentDeadlineShort(c.deadline)}</span>`;
+    } else {
+        inner += `<span class="${cls}" data-cdl="${c.id}"
+                    title="Добавить напоминание"
+                    style="opacity:.6"
+                    onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${c.id}, this)"
+                  >⏰ + напоминание</span>`;
+    }
+    inner += `</div>`;
+    return `<div class="comment-item ${cOverdue ? 'overdue' : ''}" data-comment-id="${c.id}">
+        ${inner}
+        <button class="btn-comment-del" onclick="event.stopPropagation();deleteComment(${taskId}, ${c.id})">✕</button>
+    </div>`;
+}
+
 function renderTasks() {
     const activeInput = document.activeElement;
     let savedCommentText = ''; let savedInputTaskId = null;
@@ -894,18 +945,7 @@ function renderTasks() {
         let commentsHtml = '';
         if (task.comments && task.comments.length > 0) {
             task.comments.forEach(c => {
-                const cDl = parseCommentDeadline(c.deadline);
-                const cOverdue = cDl && cDl < now;
-                let inner = `<div class="comment-content">`;
-                if (c.text) inner += `<span class="comment-text">${c.text}</span>`;
-                if (c.audio) inner += `<audio controls src="data:audio/webm;base64,${c.audio}" style="height:28px;max-width:220px;"></audio>`;
-                inner += `<span class="comment-time">${c.time}</span>`;
-                if (c.deadline) {
-                    const cls = cOverdue ? 'comment-deadline overdue' : 'comment-deadline';
-                    inner += `<span class="${cls}" title="Напоминание комментария. Нажмите, чтобы изменить">⏰ ${formatCommentDeadlineShort(c.deadline)}</span>`;
-                }
-                inner += `</div>`;
-                commentsHtml += `<div class="comment-item ${cOverdue ? 'overdue' : ''}">${inner}<button class="btn-comment-del" onclick="event.stopPropagation();deleteComment(${task.id}, ${c.id})">✕</button></div>`;
+                commentsHtml += commentItemHtml(task.id, c, now);
             });
         }
 
@@ -971,6 +1011,12 @@ function cardEl(taskId) {
     return document.querySelector(`.task-card[data-task-id="${taskId}"]`);
 }
 
+function commentEl(taskId, commentId) {
+    const card = cardEl(taskId);
+    if (!card) return null;
+    return card.querySelector(`.comment-item[data-comment-id="${commentId}"]`);
+}
+
 function setStatusCircle(taskId, checked) {
     const card = cardEl(taskId); if (!card) return;
     const circle = card.querySelector('.status-circle');
@@ -981,6 +1027,65 @@ function setStatusCircle(taskId, checked) {
 function setCardBg(taskId, color) {
     const card = cardEl(taskId); if (!card) return;
     card.style.backgroundColor = color;
+}
+
+function updateCardOverdueState(taskId) {
+    const card = cardEl(taskId);
+    const task = currentTasks.find(t => t.id === taskId);
+    if (!card || !task) return;
+    const hasOverdue = taskHasOverdueComment(task);
+    card.classList.toggle('has-overdue-comment', hasOverdue);
+    const isOverdue = task.deadline && new Date(task.deadline) < new Date();
+    card.classList.toggle('overdue', !!isOverdue);
+}
+
+function updateCommentDom(taskId, commentId) {
+    const task = currentTasks.find(t => t.id === taskId);
+    if (!task || !task.comments) return;
+    const c = task.comments.find(x => String(x.id) === String(commentId));
+    if (!c) return;
+    const el = commentEl(taskId, commentId);
+    if (!el) return;
+
+    const now = new Date();
+    const cDl = parseCommentDeadline(c.deadline);
+    const cOverdue = cDl && cDl < now;
+    el.classList.toggle('overdue', !!cOverdue);
+
+    // текст
+    const txtEl = el.querySelector('.comment-text');
+    if (txtEl && txtEl.innerText !== (c.text || '')) {
+        txtEl.innerText = c.text || '';
+    }
+    // бейдж дедлайна
+    let badge = el.querySelector('.comment-deadline');
+    if (!badge) {
+        // создать новый бейдж в конце comment-content
+        const content = el.querySelector('.comment-content');
+        if (content) {
+            badge = document.createElement('span');
+            badge.className = 'comment-deadline';
+            badge.dataset.cdl = c.id;
+            content.appendChild(badge);
+        }
+    }
+    if (badge) {
+        badge.className = cOverdue ? 'comment-deadline overdue' : 'comment-deadline';
+        if (c.deadline) {
+            badge.textContent = '⏰ ' + formatCommentDeadlineShort(c.deadline);
+            badge.title = 'Нажмите, чтобы изменить напоминание';
+            badge.style.opacity = '';
+        } else {
+            badge.textContent = '⏰ + напоминание';
+            badge.title = 'Добавить напоминание';
+            badge.style.opacity = '.6';
+        }
+        badge.onclick = (e) => {
+            e.stopPropagation();
+            startEditCommentDeadline(taskId, commentId, badge);
+        };
+    }
+    updateCardOverdueState(taskId);
 }
 
 /* ============================================================
@@ -1016,6 +1121,20 @@ function handleCommentKey(e, taskId) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addComment(taskId); }
 }
 
+function handleCommentTextKey(e, taskId, commentId, el) {
+    // Enter без Shift — сохранить и убрать фокус
+    if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        el.blur();
+    }
+    if (e.key === 'Escape') {
+        const task = currentTasks.find(t => t.id === taskId);
+        const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
+        if (c) el.innerText = c.text || '';
+        el.blur();
+    }
+}
+
 function toggleCommentDeadlineInput(taskId) {
     const row = document.getElementById(`c-dl-row-${taskId}`);
     const btn = document.getElementById(`clock-btn-${taskId}`);
@@ -1026,6 +1145,99 @@ function toggleCommentDeadlineInput(taskId) {
         const input = document.getElementById(`c-dl-${taskId}`);
         if (input) input.focus();
     }
+}
+
+/* ---------- редактирование дедлайна существующего комментария ---------- */
+function startEditCommentDeadline(taskId, commentId, badgeEl) {
+    // если уже открыт такой редактор — закроем
+    document.querySelectorAll('.comment-deadline-input').forEach(inp => {
+        if (inp.dataset.temp === '1') inp.remove();
+    });
+    const task = currentTasks.find(t => t.id === taskId);
+    const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
+    if (!c) return;
+
+    const input = document.createElement('input');
+    input.type = 'datetime-local';
+    input.className = 'comment-deadline-input';
+    input.dataset.temp = '1';
+    input.value = toLocalInputValue(c.deadline);
+
+    // Прячем бейдж, пока редактируем
+    const prevDisplay = badgeEl.style.display;
+    badgeEl.style.display = 'none';
+
+    input.onclick = (e) => e.stopPropagation();
+    input.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+            apply();
+        } else if (e.key === 'Escape') {
+            cancel();
+        }
+    };
+    input.onblur = () => {
+        // небольшая задержка, чтобы клик по крестику/вне успел сработать
+        setTimeout(() => {
+            if (input.dataset.temp === '1') apply();
+        }, 120);
+    };
+
+    function apply() {
+        if (input.dataset.temp !== '1') return;
+        const val = input.value;
+        const newDeadline = val ? (val.length === 16 ? val + ':00' : val) : null;
+        input.remove();
+        badgeEl.style.display = prevDisplay;
+
+        const taskObj = currentTasks.find(t => t.id === taskId);
+        const commentObj = taskObj && taskObj.comments ? taskObj.comments.find(x => String(x.id) === String(commentId)) : null;
+        if (!commentObj) return;
+        commentObj.deadline = newDeadline;
+
+        updateCommentDom(taskId, commentId);
+        // при необходимости — перерисовать календарь (дедлайн комментария на календаре не показывается,
+        // но если захотите — раскомментируйте:)
+        // renderCalendar();
+
+        apiCallBg('PUT', {
+            id: taskId,
+            comment_action: 'set_deadline',
+            comment_id: commentId,
+            comment_deadline: newDeadline
+        });
+    }
+    function cancel() {
+        if (input.dataset.temp !== '1') return;
+        input.remove();
+        badgeEl.style.display = prevDisplay;
+    }
+
+    badgeEl.parentElement.appendChild(input);
+    input.focus();
+    if (input.showPicker) { try { input.showPicker(); } catch (e) {} }
+}
+
+/* ---------- редактирование текста комментария ---------- */
+function updateCommentText(taskId, commentId, el) {
+    const task = currentTasks.find(t => t.id === taskId);
+    if (!task || !task.comments) return;
+    const c = task.comments.find(x => String(x.id) === String(commentId));
+    if (!c) return;
+    const newText = el.innerText.replace(/\s+$/,'').trim();
+    if (newText === (c.text || '')) return;
+    // нельзя оставить пустой текстовый блок, если нет аудио
+    if (!newText && !c.audio) {
+        el.innerText = c.text || '';
+        return;
+    }
+    c.text = newText;
+    apiCallBg('PUT', {
+        id: taskId,
+        comment_action: 'edit_text',
+        comment_id: commentId,
+        comment_text: newText
+    });
 }
 
 function addTask() {
@@ -1089,17 +1301,23 @@ function addComment(taskId) {
     if (card) {
         const list = card.querySelector('.comments-list');
         if (list) {
-            const cDl = parseCommentDeadline(commentDeadline);
-            const cOverdue = cDl && cDl < new Date();
-            const div = document.createElement('div');
-            div.className = `comment-item ${cOverdue ? 'overdue' : ''}`;
-            let inner = `<div class="comment-content"><span class="comment-text">${text}</span><span class="comment-time">${timeStr}</span>`;
-            if (commentDeadline) {
-                const cls = cOverdue ? 'comment-deadline overdue' : 'comment-deadline';
-                inner += `<span class="${cls}">⏰ ${formatCommentDeadlineShort(commentDeadline)}</span>`;
+            const now = new Date();
+            const tempComment = { id: tempId, text: text, time: timeStr, deadline: commentDeadline };
+            const wrapper = document.createElement('div');
+            wrapper.innerHTML = commentItemHtml(taskId, tempComment, now);
+            const div = wrapper.firstElementChild;
+            // заменяем временный id на реальный
+            div.dataset.commentId = tempId;
+            // перевешиваем события на реальный taskId+tempId
+            const txtEl = div.querySelector('.comment-text');
+            if (txtEl) {
+                txtEl.setAttribute('onblur', `updateCommentText(${taskId}, ${tempId}, this)`);
+                txtEl.setAttribute('onkeydown', `handleCommentTextKey(event, ${taskId}, ${tempId}, this)`);
             }
-            inner += `</div>`;
-            div.innerHTML = `${inner}<button class="btn-comment-del" onclick="event.stopPropagation();deleteComment(${taskId}, ${tempId})">✕</button>`;
+            const badge = div.querySelector('.comment-deadline');
+            if (badge) {
+                badge.setAttribute('onclick', `event.stopPropagation();startEditCommentDeadline(${taskId}, ${tempId}, this)`);
+            }
             list.appendChild(div);
         }
         updateCardOverdueState(taskId);
@@ -1113,16 +1331,6 @@ function addComment(taskId) {
     });
 }
 
-function updateCardOverdueState(taskId) {
-    const card = cardEl(taskId);
-    const task = currentTasks.find(t => t.id === taskId);
-    if (!card || !task) return;
-    const hasOverdue = taskHasOverdueComment(task);
-    card.classList.toggle('has-overdue-comment', hasOverdue);
-    const isOverdue = task.deadline && new Date(task.deadline) < new Date();
-    card.classList.toggle('overdue', !!isOverdue);
-}
-
 function formatNowPretty() {
     const d = new Date();
     const pad = n => String(n).padStart(2, '0');
@@ -1133,41 +1341,12 @@ function deleteComment(taskId, commentId) {
     if (!confirm('Удалить комментарий?')) return;
     const task = currentTasks.find(t => t.id === taskId);
     if (task && task.comments) {
-        task.comments = task.comments.filter(c => c.id !== commentId);
+        task.comments = task.comments.filter(c => String(c.id) !== String(commentId));
     }
-    const card = cardEl(taskId);
-    if (card) {
-        const list = card.querySelector('.comments-list');
-        if (list) {
-            const items = list.querySelectorAll('.comment-item');
-            items.forEach((it, idx) => {
-                if (idx === commentId - 1) it.remove();
-            });
-            if (commentId < 0 && task) {
-                const fresh = task.comments || [];
-                list.innerHTML = '';
-                const now = new Date();
-                fresh.forEach(c => {
-                    const cDl = parseCommentDeadline(c.deadline);
-                    const cOverdue = cDl && cDl < now;
-                    let inner = `<div class="comment-content">`;
-                    if (c.text) inner += `<span class="comment-text">${c.text}</span>`;
-                    if (c.audio) inner += `<audio controls src="data:audio/webm;base64,${c.audio}" style="height:28px;max-width:220px;"></audio>`;
-                    inner += `<span class="comment-time">${c.time}</span>`;
-                    if (c.deadline) {
-                        const cls = cOverdue ? 'comment-deadline overdue' : 'comment-deadline';
-                        inner += `<span class="${cls}">⏰ ${formatCommentDeadlineShort(c.deadline)}</span>`;
-                    }
-                    inner += `</div>`;
-                    const div = document.createElement('div');
-                    div.className = `comment-item ${cOverdue ? 'overdue' : ''}`;
-                    div.innerHTML = `${inner}<button class="btn-comment-del" onclick="event.stopPropagation();deleteComment(${taskId}, ${c.id})">✕</button>`;
-                    list.appendChild(div);
-                });
-            }
-        }
-        updateCardOverdueState(taskId);
-    }
+    const el = commentEl(taskId, commentId);
+    if (el) el.remove();
+    updateCardOverdueState(taskId);
+
     apiCallBg('PUT', {
         id: taskId,
         comment_action: 'delete',
@@ -1366,7 +1545,6 @@ function addAudioComment(taskId, base64) {
     const tempId = -Date.now();
     const timeStr = formatNowPretty();
 
-    // Если открыт ввод дедлайна и он заполнен — применим к аудиокомментарию
     let commentDeadline = null;
     const dlInput = document.getElementById(`c-dl-${taskId}`);
     if (dlInput && dlInput.value) {
@@ -1386,20 +1564,21 @@ function addAudioComment(taskId, base64) {
     if (card) {
         const list = card.querySelector('.comments-list');
         if (list) {
-            const cDl = parseCommentDeadline(commentDeadline);
-            const cOverdue = cDl && cDl < new Date();
-            const div = document.createElement('div');
-            div.className = `comment-item ${cOverdue ? 'overdue' : ''}`;
-            let inner = `<div class="comment-content">
-                <span class="comment-text">🎧 Голосовой комментарий</span>
-                <audio controls src="data:audio/webm;base64,${base64}" style="height:28px;max-width:220px;"></audio>
-                <span class="comment-time">${timeStr}</span>`;
-            if (commentDeadline) {
-                const cls = cOverdue ? 'comment-deadline overdue' : 'comment-deadline';
-                inner += `<span class="${cls}">⏰ ${formatCommentDeadlineShort(commentDeadline)}</span>`;
+            const now = new Date();
+            const tempComment = { id: tempId, text: '', time: timeStr, audio: base64, deadline: commentDeadline };
+            const wrapper = document.createElement('div');
+            wrapper.innerHTML = commentItemHtml(taskId, tempComment, now);
+            const div = wrapper.firstElementChild;
+            div.dataset.commentId = tempId;
+            const txtEl = div.querySelector('.comment-text');
+            if (txtEl) {
+                txtEl.setAttribute('onblur', `updateCommentText(${taskId}, ${tempId}, this)`);
+                txtEl.setAttribute('onkeydown', `handleCommentTextKey(event, ${taskId}, ${tempId}, this)`);
             }
-            inner += `</div>`;
-            div.innerHTML = `${inner}<button class="btn-comment-del" onclick="event.stopPropagation();deleteComment(${taskId}, ${tempId})">✕</button>`;
+            const badge = div.querySelector('.comment-deadline');
+            if (badge) {
+                badge.setAttribute('onclick', `event.stopPropagation();startEditCommentDeadline(${taskId}, ${tempId}, this)`);
+            }
             list.appendChild(div);
         }
         updateCardOverdueState(taskId);
