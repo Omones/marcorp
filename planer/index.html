@@ -178,12 +178,17 @@
             border: 1px solid var(--border); padding: 8px 12px; font-size: 12px;
         }
         .task-list { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+
+        /* ---------- КАРТОЧКА ЗАДАЧИ ---------- */
         .task-card {
             background: var(--card); padding: 8px 12px; border-radius: 6px;
             border: 1px solid var(--border); display: flex; flex-direction: column;
             gap: 6px; width: 100%; box-sizing: border-box; cursor: pointer;
             position: relative;
+            /* не создаёт свой стек-контекст, пока не нужно */
         }
+        /* когда палитра открыта — карточка поднимается над соседними */
+        .task-card:has(.palette-details[open]) { z-index: 50; }
         .task-card.overdue {
             border-color: var(--overdue-border) !important;
             background-image: linear-gradient(rgba(255,0,0,0.04), rgba(255,0,0,0.04));
@@ -246,10 +251,18 @@
         .task-meta-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; position: relative; }
         .btn-del { background: var(--primary); padding: 4px 8px; font-size: 11px; border-radius: 4px; }
 
+        /* ---------- ПАЛИТРА ЦВЕТА КАРТОЧКИ ---------- */
         .palette-details { position: relative; display: inline-block; }
         .palette-summary { list-style: none; background: #3a3b45; padding: 4px 8px; font-size: 12px; border-radius: 4px; cursor: pointer; user-select: none; }
         .palette-summary::-webkit-details-marker { display: none; }
-        .palette-dropdown { position: absolute; top: 28px; right: 0; background: #20222a; border: 1px solid #3e424c; padding: 6px; border-radius: 6px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; z-index: 110; box-shadow: 0 6px 16px rgba(0,0,0,0.6); }
+        .palette-dropdown {
+            position: absolute; top: 28px; right: 0; background: #20222a;
+            border: 1px solid #3e424c; padding: 6px; border-radius: 6px;
+            display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
+            /* ВАЖНО: высокий z-index и свой стек-контекст */
+            z-index: 1000;
+            box-shadow: 0 6px 16px rgba(0,0,0,0.6);
+        }
         .inline-cell { width: 18px; height: 18px; border-radius: 3px; cursor: pointer; border: 1px solid rgba(255,255,255,0.1); }
         .inline-cell:hover { transform: scale(1.1); border-color: var(--text); }
 
@@ -282,21 +295,34 @@
         .comment-text:hover { border-color: #2a2b30; }
         .comment-text:focus { background: #0e0f12; border-color: var(--primary); }
         .comment-time { color: var(--text-secondary); font-size: 10px; flex-shrink: 0; }
+
+        /* бейдж дедлайна + крестик */
+        .comment-deadline-wrap {
+            display: inline-flex; align-items: center; gap: 2px;
+            width: fit-content; margin-top: 2px;
+        }
         .comment-deadline {
             display: inline-flex; align-items: center; gap: 4px;
             font-size: 10px; color: var(--text-secondary);
             padding: 1px 5px; border-radius: 3px; background: #1c1d22;
-            border: 1px solid var(--border); width: fit-content; margin-top: 2px;
+            border: 1px solid var(--border);
             cursor: pointer; user-select: none;
         }
         .comment-deadline:hover { border-color: var(--text); }
         .comment-deadline.overdue { color: #ff4a6b; border-color: var(--overdue-border); }
+        .comment-deadline-clear {
+            background: none; border: none; color: var(--text-secondary);
+            font-size: 11px; cursor: pointer; padding: 0 3px; line-height: 1;
+            border-radius: 3px;
+        }
+        .comment-deadline-clear:hover { color: var(--primary); background: #1c1d22; }
         .comment-deadline-input {
             display: inline-block; padding: 2px 6px; font-size: 11px;
             background: #131417; color: var(--text); border: 1px solid var(--primary);
             border-radius: 3px; outline: none; margin-top: 2px;
             max-width: 200px;
         }
+
         .btn-comment-del { background: none; color: var(--text-secondary); border: none; padding: 0 2px; font-size: 11px; cursor: pointer; }
         .btn-comment-del:hover { color: var(--primary); }
 
@@ -468,6 +494,26 @@ const PALETTE_COLORS = [
    ============================================================ */
 let activeSyncCount = 0;
 
+/* очереди «грязных» задач и счётчик активных записей,
+   чтобы авто-опрос не затирал локальные изменения */
+const pendingTasks = new Map();  // taskId -> count
+let pendingWrites = 0;
+
+function markPending(taskId) {
+    const k = String(taskId);
+    pendingTasks.set(k, (pendingTasks.get(k) || 0) + 1);
+    pendingWrites++;
+    syncStart();
+}
+function unmarkPending(taskId) {
+    const k = String(taskId);
+    const c = (pendingTasks.get(k) || 0) - 1;
+    if (c <= 0) pendingTasks.delete(k);
+    else pendingTasks.set(k, c);
+    pendingWrites = Math.max(0, pendingWrites - 1);
+    syncEnd();
+}
+
 function syncStart() {
     activeSyncCount++;
     const el = document.getElementById('syncIndicator');
@@ -498,6 +544,16 @@ async function apiCall(method, payload = {}) {
         return await res.json();
     } finally {
         syncEnd();
+    }
+}
+
+/* Запись, привязанная к задаче: помечает её «грязной» на всё время запроса */
+async function apiWrite(taskId, method, payload = {}) {
+    markPending(taskId);
+    try {
+        return await apiCall(method, payload);
+    } finally {
+        unmarkPending(taskId);
     }
 }
 
@@ -619,12 +675,8 @@ let calYear, calMonth;
 async function loadPeriods() {
     try {
         const data = await apiCall('GET_PERIODS');
-        if (Array.isArray(data)) {
-            periods = data;
-        } else if (data && data.error) {
-            console.error('loadPeriods error:', data.error);
-            periods = [];
-        }
+        if (Array.isArray(data)) periods = data;
+        else periods = [];
     } catch (e) {
         console.error('loadPeriods network error:', e);
         periods = [];
@@ -744,12 +796,8 @@ function renderCalendar() {
         if (tasksForDay.length) classes.push('has-deadline');
 
         const tooltipParts = [];
-        if (tasksForDay.length) {
-            tooltipParts.push('Задачи:\n• ' + tasksForDay.join('\n• '));
-        }
-        if (dayPeriods.length) {
-            tooltipParts.push('Периоды:\n• ' + dayPeriods.map(p => p.label).join('\n• '));
-        }
+        if (tasksForDay.length) tooltipParts.push('Задачи:\n• ' + tasksForDay.join('\n• '));
+        if (dayPeriods.length) tooltipParts.push('Периоды:\n• ' + dayPeriods.map(p => p.label).join('\n• '));
         const titleAttr = tooltipParts.length
             ? ` title="${tooltipParts.join('\n\n').replace(/"/g, '&quot;')}"`
             : '';
@@ -786,7 +834,36 @@ function initCalendar() {
 /* ============================================================
    Загрузка и полный рендер задач
    ============================================================ */
+function mergeComments(localComments, serverComments) {
+    // Сервер отдаёт массив с id 1..N. Локально могут быть временные (<0).
+    // Стратегия: берём серверные, а временные (которых ещё нет на сервере)
+    // добавляем в конец — чтобы не терять только что отправленные.
+    const local = Array.isArray(localComments) ? localComments : [];
+    const server = Array.isArray(serverComments) ? serverComments : [];
+    const serverKeys = new Set(server.map(c => `${c.time}||${c.text || ''}||${c.audio || ''}`));
+    const pendingLocal = local.filter(c => c.id < 0 && !serverKeys.has(`${c.time}||${c.text || ''}||${c.audio || ''}`));
+    return server.concat(pendingLocal);
+}
+
+function mergeTask(localTask, serverTask) {
+    const merged = Object.assign({}, serverTask);
+    // если по задаче ещё есть незаписанные изменения — оставляем локальные поля
+    if (pendingTasks.has(String(serverTask.id))) {
+        merged.title = localTask.title;
+        merged.description = localTask.description;
+        merged.deadline = localTask.deadline;
+        merged.status = localTask.status;
+        merged.comments = mergeComments(localTask.comments, serverTask.comments);
+    } else {
+        // даже без pending — если есть локальные временные комменты, не теряем
+        merged.comments = mergeComments(localTask.comments, serverTask.comments);
+    }
+    return merged;
+}
+
 async function loadTasks() {
+    // не дёргаем сервер, пока есть незавершённые записи
+    if (pendingWrites > 0) return;
     try {
         const data = await apiCall('GET');
         if (data && data.error) {
@@ -798,7 +875,14 @@ async function loadTasks() {
             console.error(data.error);
             return;
         }
-        currentTasks = Array.isArray(data) ? data : [];
+        const serverTasks = Array.isArray(data) ? data : [];
+        const localById = new Map(currentTasks.map(t => [String(t.id), t]));
+        currentTasks = serverTasks.map(st => {
+            const lt = localById.get(String(st.id));
+            return lt ? mergeTask(lt, st) : st;
+        });
+        // локальные временные задачи (которых ещё нет на сервере) — сохраняем
+        // (на практике их нет: POST сразу даёт id; оставим на всякий случай)
         sortAndRenderTasks();
     } catch (e) { console.error(e); }
 }
@@ -866,31 +950,34 @@ function toLocalInputValue(deadlineStr) {
     return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/* ---------- комментарии: рендер одного ---------- */
 function commentItemHtml(taskId, c, now) {
     const cDl = parseCommentDeadline(c.deadline);
     const cOverdue = cDl && cDl < now;
     let inner = `<div class="comment-content">`;
-    // Текст редактируется по клику
     inner += `<span class="comment-text" contenteditable="true"
                 onblur="updateCommentText(${taskId}, ${c.id}, this)"
                 onkeydown="handleCommentTextKey(event, ${taskId}, ${c.id}, this)"
               >${c.text || ''}</span>`;
     if (c.audio) inner += `<audio controls src="data:audio/webm;base64,${c.audio}" style="height:28px;max-width:220px;"></audio>`;
     inner += `<span class="comment-time">${c.time}</span>`;
-    // Бейдж дедлайна (или "+ напоминание")
-    const cls = cOverdue ? 'comment-deadline overdue' : 'comment-deadline';
+
+    // бейдж дедлайна + крестик очистки
     if (c.deadline) {
-        inner += `<span class="${cls}" data-cdl="${c.id}"
-                    title="Нажмите, чтобы изменить напоминание"
-                    onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${c.id}, this)"
-                  >⏰ ${formatCommentDeadlineShort(c.deadline)}</span>`;
+        inner += `<span class="comment-deadline-wrap">
+            <span class="comment-deadline ${cOverdue ? 'overdue' : ''}" data-cdl="${c.id}"
+                title="Нажмите, чтобы изменить напоминание"
+                onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${c.id}, this)"
+            >⏰ ${formatCommentDeadlineShort(c.deadline)}</span>
+            <button class="comment-deadline-clear" title="Убрать напоминание"
+                onclick="event.stopPropagation();clearCommentDeadline(${taskId}, ${c.id})">✕</button>
+        </span>`;
     } else {
-        inner += `<span class="${cls}" data-cdl="${c.id}"
-                    title="Добавить напоминание"
-                    style="opacity:.6"
-                    onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${c.id}, this)"
-                  >⏰ + напоминание</span>`;
+        inner += `<span class="comment-deadline-wrap">
+            <span class="comment-deadline ${cOverdue ? 'overdue' : ''}" data-cdl="${c.id}"
+                title="Добавить напоминание" style="opacity:.6"
+                onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${c.id}, this)"
+            >⏰ + напоминание</span>
+        </span>`;
     }
     inner += `</div>`;
     return `<div class="comment-item ${cOverdue ? 'overdue' : ''}" data-comment-id="${c.id}">
@@ -944,9 +1031,7 @@ function renderTasks() {
 
         let commentsHtml = '';
         if (task.comments && task.comments.length > 0) {
-            task.comments.forEach(c => {
-                commentsHtml += commentItemHtml(task.id, c, now);
-            });
+            task.comments.forEach(c => { commentsHtml += commentItemHtml(task.id, c, now); });
         }
 
         let paletteDropdownHtml = `<details class="palette-details"><summary class="palette-summary">🎨</summary><div class="palette-dropdown">`;
@@ -1000,8 +1085,38 @@ function renderTasks() {
         }
     });
 
+    attachWheelStepFix();
     if (hasNewOverdue) playNotificationSound();
     if (typeof renderCalendar === 'function') renderCalendar();
+}
+
+/* ============================================================
+   Шаг 1 у datetime-local при прокрутке
+   ============================================================ */
+function attachWheelStepFix() {
+    document.querySelectorAll('input[type="datetime-local"]').forEach(inp => {
+        if (inp.dataset.wheelBound === '1') return;
+        inp.dataset.wheelBound = '1';
+        inp.addEventListener('wheel', (e) => {
+            // только если пользователь навёл именно на этот input
+            if (document.activeElement !== inp && !inp.matches(':hover')) return;
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 1 : -1;         // вверх — +1, вниз — −1
+            const step = e.shiftKey ? 60 : 1;            // Shift = час
+            if (!inp.value) {
+                const now = new Date();
+                const pad = n => String(n).padStart(2, '0');
+                inp.value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+            }
+            const cur = new Date(inp.value);
+            if (isNaN(cur.getTime())) return;
+            cur.setMinutes(cur.getMinutes() + delta * step);
+            const pad = n => String(n).padStart(2, '0');
+            inp.value = `${cur.getFullYear()}-${pad(cur.getMonth()+1)}-${pad(cur.getDate())}T${pad(cur.getHours())}:${pad(cur.getMinutes())}`;
+            // триггерим change, чтобы сработали onchange-обработчики
+            inp.dispatchEvent(new Event('change', { bubbles: true }));
+        }, { passive: false });
+    });
 }
 
 /* ============================================================
@@ -1052,39 +1167,37 @@ function updateCommentDom(taskId, commentId) {
     const cOverdue = cDl && cDl < now;
     el.classList.toggle('overdue', !!cOverdue);
 
-    // текст
     const txtEl = el.querySelector('.comment-text');
-    if (txtEl && txtEl.innerText !== (c.text || '')) {
-        txtEl.innerText = c.text || '';
-    }
-    // бейдж дедлайна
-    let badge = el.querySelector('.comment-deadline');
-    if (!badge) {
-        // создать новый бейдж в конце comment-content
-        const content = el.querySelector('.comment-content');
-        if (content) {
-            badge = document.createElement('span');
-            badge.className = 'comment-deadline';
-            badge.dataset.cdl = c.id;
-            content.appendChild(badge);
-        }
-    }
-    if (badge) {
-        badge.className = cOverdue ? 'comment-deadline overdue' : 'comment-deadline';
+    if (txtEl && txtEl.innerText !== (c.text || '')) txtEl.innerText = c.text || '';
+
+    // пересобираем блок бейджа (проще, чем точечно править)
+    let wrap = el.querySelector('.comment-deadline-wrap');
+    if (wrap) wrap.remove();
+    const content = el.querySelector('.comment-content');
+    if (content) {
+        let html = '';
         if (c.deadline) {
-            badge.textContent = '⏰ ' + formatCommentDeadlineShort(c.deadline);
-            badge.title = 'Нажмите, чтобы изменить напоминание';
-            badge.style.opacity = '';
+            html = `<span class="comment-deadline-wrap">
+                <span class="comment-deadline ${cOverdue ? 'overdue' : ''}" data-cdl="${c.id}"
+                    title="Нажмите, чтобы изменить напоминание"
+                    onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${commentId}, this)"
+                >⏰ ${formatCommentDeadlineShort(c.deadline)}</span>
+                <button class="comment-deadline-clear" title="Убрать напоминание"
+                    onclick="event.stopPropagation();clearCommentDeadline(${taskId}, ${commentId})">✕</button>
+            </span>`;
         } else {
-            badge.textContent = '⏰ + напоминание';
-            badge.title = 'Добавить напоминание';
-            badge.style.opacity = '.6';
+            html = `<span class="comment-deadline-wrap">
+                <span class="comment-deadline" data-cdl="${c.id}"
+                    title="Добавить напоминание" style="opacity:.6"
+                    onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${commentId}, this)"
+                >⏰ + напоминание</span>
+            </span>`;
         }
-        badge.onclick = (e) => {
-            e.stopPropagation();
-            startEditCommentDeadline(taskId, commentId, badge);
-        };
+        const tmp = document.createElement('div');
+        tmp.innerHTML = html;
+        content.appendChild(tmp.firstElementChild);
     }
+
     updateCardOverdueState(taskId);
 }
 
@@ -1097,7 +1210,7 @@ function toggleTaskStatus(id) {
     const newChecked = !state.checked;
     task.status = `${state.color}|${newChecked ? '1' : '0'}|${state.label}`;
     setStatusCircle(id, newChecked);
-    apiCallBg('PUT', { id: id, status: task.status });
+    apiWrite(id, 'PUT', { id: id, status: task.status });
 }
 
 function changeTaskColor(id, colorValue) {
@@ -1106,7 +1219,7 @@ function changeTaskColor(id, colorValue) {
     const state = parseTaskStatus(task.status);
     task.status = `${colorValue}|${state.checked ? '1' : '0'}|${state.label}`;
     setCardBg(id, colorValue);
-    apiCallBg('PUT', { id: id, status: task.status });
+    apiWrite(id, 'PUT', { id: id, status: task.status });
 }
 
 function updateTaskLabelInline(id, el) {
@@ -1114,7 +1227,7 @@ function updateTaskLabelInline(id, el) {
     const state = parseTaskStatus(task.status);
     const cleanLabel = el.innerText.trim().replace(/\|/g, '');
     task.status = `${state.color}|${state.checked ? '1' : '0'}|${cleanLabel}`;
-    apiCallBg('PUT', { id: id, status: task.status });
+    apiWrite(id, 'PUT', { id: id, status: task.status });
 }
 
 function handleCommentKey(e, taskId) {
@@ -1122,11 +1235,7 @@ function handleCommentKey(e, taskId) {
 }
 
 function handleCommentTextKey(e, taskId, commentId, el) {
-    // Enter без Shift — сохранить и убрать фокус
-    if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        el.blur();
-    }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el.blur(); }
     if (e.key === 'Escape') {
         const task = currentTasks.find(t => t.id === taskId);
         const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
@@ -1143,13 +1252,12 @@ function toggleCommentDeadlineInput(taskId) {
     btn.classList.toggle('active', isOpen);
     if (isOpen) {
         const input = document.getElementById(`c-dl-${taskId}`);
-        if (input) input.focus();
+        if (input) { input.focus(); if (input.showPicker) { try { input.showPicker(); } catch (e) {} } }
     }
 }
 
 /* ---------- редактирование дедлайна существующего комментария ---------- */
 function startEditCommentDeadline(taskId, commentId, badgeEl) {
-    // если уже открыт такой редактор — закроем
     document.querySelectorAll('.comment-deadline-input').forEach(inp => {
         if (inp.dataset.temp === '1') inp.remove();
     });
@@ -1163,25 +1271,16 @@ function startEditCommentDeadline(taskId, commentId, badgeEl) {
     input.dataset.temp = '1';
     input.value = toLocalInputValue(c.deadline);
 
-    // Прячем бейдж, пока редактируем
     const prevDisplay = badgeEl.style.display;
     badgeEl.style.display = 'none';
 
     input.onclick = (e) => e.stopPropagation();
     input.onkeydown = (e) => {
         e.stopPropagation();
-        if (e.key === 'Enter') {
-            apply();
-        } else if (e.key === 'Escape') {
-            cancel();
-        }
+        if (e.key === 'Enter') apply();
+        else if (e.key === 'Escape') cancel();
     };
-    input.onblur = () => {
-        // небольшая задержка, чтобы клик по крестику/вне успел сработать
-        setTimeout(() => {
-            if (input.dataset.temp === '1') apply();
-        }, 120);
-    };
+    input.onblur = () => setTimeout(() => { if (input.dataset.temp === '1') apply(); }, 120);
 
     function apply() {
         if (input.dataset.temp !== '1') return;
@@ -1194,13 +1293,8 @@ function startEditCommentDeadline(taskId, commentId, badgeEl) {
         const commentObj = taskObj && taskObj.comments ? taskObj.comments.find(x => String(x.id) === String(commentId)) : null;
         if (!commentObj) return;
         commentObj.deadline = newDeadline;
-
         updateCommentDom(taskId, commentId);
-        // при необходимости — перерисовать календарь (дедлайн комментария на календаре не показывается,
-        // но если захотите — раскомментируйте:)
-        // renderCalendar();
-
-        apiCallBg('PUT', {
+        apiWrite(taskId, 'PUT', {
             id: taskId,
             comment_action: 'set_deadline',
             comment_id: commentId,
@@ -1218,6 +1312,20 @@ function startEditCommentDeadline(taskId, commentId, badgeEl) {
     if (input.showPicker) { try { input.showPicker(); } catch (e) {} }
 }
 
+function clearCommentDeadline(taskId, commentId) {
+    const task = currentTasks.find(t => t.id === taskId);
+    const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
+    if (!c) return;
+    c.deadline = null;
+    updateCommentDom(taskId, commentId);
+    apiWrite(taskId, 'PUT', {
+        id: taskId,
+        comment_action: 'set_deadline',
+        comment_id: commentId,
+        comment_deadline: null
+    });
+}
+
 /* ---------- редактирование текста комментария ---------- */
 function updateCommentText(taskId, commentId, el) {
     const task = currentTasks.find(t => t.id === taskId);
@@ -1226,13 +1334,9 @@ function updateCommentText(taskId, commentId, el) {
     if (!c) return;
     const newText = el.innerText.replace(/\s+$/,'').trim();
     if (newText === (c.text || '')) return;
-    // нельзя оставить пустой текстовый блок, если нет аудио
-    if (!newText && !c.audio) {
-        el.innerText = c.text || '';
-        return;
-    }
+    if (!newText && !c.audio) { el.innerText = c.text || ''; return; }
     c.text = newText;
-    apiCallBg('PUT', {
+    apiWrite(taskId, 'PUT', {
         id: taskId,
         comment_action: 'edit_text',
         comment_id: commentId,
@@ -1280,9 +1384,7 @@ function addComment(taskId) {
     const dlInput = document.getElementById(`c-dl-${taskId}`);
     let commentDeadline = null;
     if (dlInput && dlInput.value) {
-        commentDeadline = dlInput.value.length === 16
-            ? dlInput.value + ':00'
-            : dlInput.value;
+        commentDeadline = dlInput.value.length === 16 ? dlInput.value + ':00' : dlInput.value;
         dlInput.value = '';
         const row = document.getElementById(`c-dl-row-${taskId}`);
         const btn = document.getElementById(`clock-btn-${taskId}`);
@@ -1295,35 +1397,21 @@ function addComment(taskId) {
     task.comments = task.comments || [];
     const tempId = -Date.now();
     const timeStr = formatNowPretty();
-    task.comments.push({ id: tempId, text: text, time: timeStr, deadline: commentDeadline });
+    const tempComment = { id: tempId, text: text, time: timeStr, deadline: commentDeadline };
+    task.comments.push(tempComment);
 
     const card = cardEl(taskId);
     if (card) {
         const list = card.querySelector('.comments-list');
         if (list) {
-            const now = new Date();
-            const tempComment = { id: tempId, text: text, time: timeStr, deadline: commentDeadline };
             const wrapper = document.createElement('div');
-            wrapper.innerHTML = commentItemHtml(taskId, tempComment, now);
-            const div = wrapper.firstElementChild;
-            // заменяем временный id на реальный
-            div.dataset.commentId = tempId;
-            // перевешиваем события на реальный taskId+tempId
-            const txtEl = div.querySelector('.comment-text');
-            if (txtEl) {
-                txtEl.setAttribute('onblur', `updateCommentText(${taskId}, ${tempId}, this)`);
-                txtEl.setAttribute('onkeydown', `handleCommentTextKey(event, ${taskId}, ${tempId}, this)`);
-            }
-            const badge = div.querySelector('.comment-deadline');
-            if (badge) {
-                badge.setAttribute('onclick', `event.stopPropagation();startEditCommentDeadline(${taskId}, ${tempId}, this)`);
-            }
-            list.appendChild(div);
+            wrapper.innerHTML = commentItemHtml(taskId, tempComment, new Date());
+            list.appendChild(wrapper.firstElementChild);
         }
         updateCardOverdueState(taskId);
     }
 
-    apiCallBg('PUT', {
+    apiWrite(taskId, 'PUT', {
         id: taskId,
         comment_action: 'add',
         comment_text: text,
@@ -1346,8 +1434,7 @@ function deleteComment(taskId, commentId) {
     const el = commentEl(taskId, commentId);
     if (el) el.remove();
     updateCardOverdueState(taskId);
-
-    apiCallBg('PUT', {
+    apiWrite(taskId, 'PUT', {
         id: taskId,
         comment_action: 'delete',
         comment_id: commentId
@@ -1359,12 +1446,11 @@ function updateTaskInline(id, el, field) {
     let val = el.innerHTML;
     if (field === 'title' && !el.innerText.trim()) { el.innerHTML = task.title; return alert('Заголовок пуст!'); }
     task[field] = val;
-    apiCallBg('PUT', { id: task.id, [field]: val });
+    apiWrite(id, 'PUT', { id: task.id, [field]: val });
 }
 
 function updateTaskDeadlineInline(id, val) {
     const task = currentTasks.find(t => t.id === id); if (!task) return;
-
     const formatted = val ? val.replace('T', ' ') + ':00' : null;
     task.deadline = formatted;
 
@@ -1372,7 +1458,6 @@ function updateTaskDeadlineInline(id, val) {
     if (card) {
         const isOverdue = formatted && new Date(formatted) < new Date();
         const dateInput = card.querySelector('input[type="datetime-local"]');
-
         if (isOverdue) {
             card.classList.add('overdue');
             card.style.borderColor = 'var(--overdue-border)';
@@ -1390,8 +1475,12 @@ function updateTaskDeadlineInline(id, val) {
         }
     }
 
-    apiCallBg('PUT', { id: task.id, deadline: formatted });
     renderCalendar();
+
+    // после успешной записи — пересортировать (чтобы задача встала на новое место)
+    apiWrite(id, 'PUT', { id: task.id, deadline: formatted })
+        .then(() => { if (pendingWrites === 0) sortAndRenderTasks(); })
+        .catch(err => console.error(err));
 }
 
 function deleteTask(id) {
@@ -1399,8 +1488,9 @@ function deleteTask(id) {
     currentTasks = currentTasks.filter(t => t.id !== id);
     const card = cardEl(id);
     if (card) card.remove();
-    apiCallBg('DELETE', { id: id });
     renderCalendar();
+    apiWrite(id, 'DELETE', { id: id })
+        .catch(err => console.error(err));
 }
 
 function exportToExcel() {
@@ -1548,9 +1638,7 @@ function addAudioComment(taskId, base64) {
     let commentDeadline = null;
     const dlInput = document.getElementById(`c-dl-${taskId}`);
     if (dlInput && dlInput.value) {
-        commentDeadline = dlInput.value.length === 16
-            ? dlInput.value + ':00'
-            : dlInput.value;
+        commentDeadline = dlInput.value.length === 16 ? dlInput.value + ':00' : dlInput.value;
         dlInput.value = '';
         const row = document.getElementById(`c-dl-row-${taskId}`);
         const btn = document.getElementById(`clock-btn-${taskId}`);
@@ -1558,33 +1646,21 @@ function addAudioComment(taskId, base64) {
         if (btn) btn.classList.remove('active');
     }
 
-    task.comments.push({ id: tempId, text: '', time: timeStr, audio: base64, deadline: commentDeadline });
+    const tempComment = { id: tempId, text: '', time: timeStr, audio: base64, deadline: commentDeadline };
+    task.comments.push(tempComment);
 
     const card = cardEl(taskId);
     if (card) {
         const list = card.querySelector('.comments-list');
         if (list) {
-            const now = new Date();
-            const tempComment = { id: tempId, text: '', time: timeStr, audio: base64, deadline: commentDeadline };
             const wrapper = document.createElement('div');
-            wrapper.innerHTML = commentItemHtml(taskId, tempComment, now);
-            const div = wrapper.firstElementChild;
-            div.dataset.commentId = tempId;
-            const txtEl = div.querySelector('.comment-text');
-            if (txtEl) {
-                txtEl.setAttribute('onblur', `updateCommentText(${taskId}, ${tempId}, this)`);
-                txtEl.setAttribute('onkeydown', `handleCommentTextKey(event, ${taskId}, ${tempId}, this)`);
-            }
-            const badge = div.querySelector('.comment-deadline');
-            if (badge) {
-                badge.setAttribute('onclick', `event.stopPropagation();startEditCommentDeadline(${taskId}, ${tempId}, this)`);
-            }
-            list.appendChild(div);
+            wrapper.innerHTML = commentItemHtml(taskId, tempComment, new Date());
+            list.appendChild(wrapper.firstElementChild);
         }
         updateCardOverdueState(taskId);
     }
 
-    apiCallBg('PUT', {
+    apiWrite(taskId, 'PUT', {
         id: taskId,
         comment_action: 'add',
         comment_text: '',
@@ -1610,6 +1686,7 @@ function addAudioComment(taskId, base64) {
         if (document.visibilityState !== 'visible') return;
         const ae = document.activeElement;
         if (ae && (ae.isContentEditable || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+        if (pendingWrites > 0) return;
         if (Date.now() - lastPoll < 60000) return;
         lastPoll = Date.now();
         loadTasks();
