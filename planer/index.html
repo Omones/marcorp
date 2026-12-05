@@ -154,11 +154,15 @@
             cursor: pointer; transition: transform 0.1s, border-color 0.1s;
         }
         .palette-cell:hover, .palette-cell.selected { transform: scale(1.05); border-color: var(--text); }
+
         input[type="datetime-local"], select {
             background: #131417; color: var(--text); padding: 8px 12px;
             border: 1px solid var(--border); border-radius: 4px; font-size: 13px; outline: none;
             max-width: 100%;
         }
+        /* Шаг ровно 1 минута на нативном уровне */
+        input[type="datetime-local"] { step: 60; }
+
         button {
             background: var(--primary); color: white; border: none; padding: 10px;
             border-radius: 4px; font-size: 13px; cursor: pointer; font-weight: bold;
@@ -185,10 +189,31 @@
             border: 1px solid var(--border); display: flex; flex-direction: column;
             gap: 6px; width: 100%; box-sizing: border-box; cursor: pointer;
             position: relative;
-            /* не создаёт свой стек-контекст, пока не нужно */
+            color: var(--text);
+            /* плавный переход при смене цвета */
+            transition: background-color .15s, color .15s;
         }
-        /* когда палитра открыта — карточка поднимается над соседними */
-        .task-card:has(.palette-details[open]) { z-index: 50; }
+        /* читаемый текст на светлом фоне */
+        .task-card.light-bg { color: #111; }
+        .task-card.light-bg .editable-title,
+        .task-card.light-bg .editable-desc,
+        .task-card.light-bg .comment-text,
+        .task-card.light-bg .comment-time,
+        .task-card.light-bg .checkbox-custom-label,
+        .task-card.light-bg .comment-deadline { color: #111 !important; }
+        .task-card.light-bg .editable-desc { opacity: .85; }
+        .task-card.light-bg .palette-summary { background: rgba(0,0,0,.15); color: #111; }
+        .task-card.light-bg .status-circle { border-color: #333; }
+        .task-card.light-bg .btn-del { color: #fff; }
+        .task-card.light-bg .comment-item { background: rgba(255,255,255,.55); }
+        .task-card.light-bg .comment-deadline { background: rgba(255,255,255,.7); border-color: #999; }
+        .task-card.light-bg .comment-time { color: #444 !important; }
+        .task-card.light-bg .editable-title:focus,
+        .task-card.light-bg .editable-desc:focus { background: #fff; }
+        .task-card.light-bg input[type="datetime-local"] { background: rgba(255,255,255,.85); color: #111; border-color: #999; }
+        .task-card.light-bg .comment-input { background: rgba(255,255,255,.85); color: #111; }
+        .task-card.light-bg .comment-input:focus { border-color: var(--primary); }
+
         .task-card.overdue {
             border-color: var(--overdue-border) !important;
             background-image: linear-gradient(rgba(255,0,0,0.04), rgba(255,0,0,0.04));
@@ -255,22 +280,37 @@
         .palette-details { position: relative; display: inline-block; }
         .palette-summary { list-style: none; background: #3a3b45; padding: 4px 8px; font-size: 12px; border-radius: 4px; cursor: pointer; user-select: none; }
         .palette-summary::-webkit-details-marker { display: none; }
+        /* выпадашка теперь рендерится в body при открытии, но на всякий случай */
         .palette-dropdown {
             position: absolute; top: 28px; right: 0; background: #20222a;
             border: 1px solid #3e424c; padding: 6px; border-radius: 6px;
             display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
-            /* ВАЖНО: высокий z-index и свой стек-контекст */
-            z-index: 1000;
+            z-index: 2147483000;
             box-shadow: 0 6px 16px rgba(0,0,0,0.6);
         }
         .inline-cell { width: 18px; height: 18px; border-radius: 3px; cursor: pointer; border: 1px solid rgba(255,255,255,0.1); }
         .inline-cell:hover { transform: scale(1.1); border-color: var(--text); }
 
+        /* портал палитры в body */
+        .palette-portal {
+            position: fixed;
+            z-index: 2147483000;
+            background: #20222a;
+            border: 1px solid #3e424c;
+            padding: 6px;
+            border-radius: 6px;
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 4px;
+            box-shadow: 0 6px 16px rgba(0,0,0,0.6);
+        }
+
         .comments-section {
-            margin-top: 4px; padding-top: 6px; border-top: 1px dashed #25262c;
+            margin-top: 4px; padding-top: 6px; border-top: 1px dashed rgba(255,255,255,.15);
             display: none; width: 100%; resize: vertical; overflow: auto; min-height: 150px;
             position: relative; z-index: 1;
         }
+        .task-card.light-bg .comments-section { border-top-color: rgba(0,0,0,.15); }
         .task-card.active .comments-section { display: flex; flex-direction: column; justify-content: space-between; width: 100%; }
         .comments-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; flex-grow: 1; max-height: 400px; overflow-y: auto; }
         .comment-item {
@@ -292,21 +332,16 @@
             border: 1px solid transparent; border-radius: 3px; padding: 1px 3px; outline: none;
             transition: background .15s, border-color .15s;
         }
-        .comment-text:hover { border-color: #2a2b30; }
+        .comment-text:hover { border-color: rgba(255,255,255,.12); }
         .comment-text:focus { background: #0e0f12; border-color: var(--primary); }
         .comment-time { color: var(--text-secondary); font-size: 10px; flex-shrink: 0; }
 
-        /* бейдж дедлайна + крестик */
-        .comment-deadline-wrap {
-            display: inline-flex; align-items: center; gap: 2px;
-            width: fit-content; margin-top: 2px;
-        }
+        .comment-deadline-wrap { display: inline-flex; align-items: center; gap: 2px; width: fit-content; margin-top: 2px; }
         .comment-deadline {
             display: inline-flex; align-items: center; gap: 4px;
             font-size: 10px; color: var(--text-secondary);
             padding: 1px 5px; border-radius: 3px; background: #1c1d22;
-            border: 1px solid var(--border);
-            cursor: pointer; user-select: none;
+            border: 1px solid var(--border); cursor: pointer; user-select: none;
         }
         .comment-deadline:hover { border-color: var(--text); }
         .comment-deadline.overdue { color: #ff4a6b; border-color: var(--overdue-border); }
@@ -331,9 +366,7 @@
         .comment-input { padding: 6px 10px; font-size: 12px; background: #131417; min-height: 32px; max-height: 100px; overflow-y: auto; box-sizing: border-box; font-family: inherit; border: 1px solid var(--border); border-radius: 4px; outline: none; color: var(--text); }
         .comment-input:focus { border-color: var(--primary); }
 
-        .comment-deadline-row {
-            display: none; gap: 6px; align-items: center;
-        }
+        .comment-deadline-row { display: none; gap: 6px; align-items: center; }
         .comment-deadline-row.show { display: flex; }
         .comment-deadline-row input[type="datetime-local"] {
             padding: 4px 8px; font-size: 11px; background: #131417;
@@ -490,13 +523,26 @@ const PALETTE_COLORS = [
 ];
 
 /* ============================================================
+   Утилита: светлый ли цвет
+   ============================================================ */
+function isLightColor(hex) {
+    if (!hex) return false;
+    let h = String(hex).replace('#', '');
+    if (h.length === 3) h = h.split('').map(x => x + x).join('');
+    if (h.length !== 6) return false;
+    const r = parseInt(h.substring(0, 2), 16);
+    const g = parseInt(h.substring(2, 4), 16);
+    const b = parseInt(h.substring(4, 6), 16);
+    // относительная яркость (sRGB)
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    return lum > 150;
+}
+
+/* ============================================================
    Сеть + индикатор синхронизации
    ============================================================ */
 let activeSyncCount = 0;
-
-/* очереди «грязных» задач и счётчик активных записей,
-   чтобы авто-опрос не затирал локальные изменения */
-const pendingTasks = new Map();  // taskId -> count
+const pendingTasks = new Map();
 let pendingWrites = 0;
 
 function markPending(taskId) {
@@ -547,7 +593,6 @@ async function apiCall(method, payload = {}) {
     }
 }
 
-/* Запись, привязанная к задаче: помечает её «грязной» на всё время запроса */
 async function apiWrite(taskId, method, payload = {}) {
     markPending(taskId);
     try {
@@ -675,8 +720,7 @@ let calYear, calMonth;
 async function loadPeriods() {
     try {
         const data = await apiCall('GET_PERIODS');
-        if (Array.isArray(data)) periods = data;
-        else periods = [];
+        periods = Array.isArray(data) ? data : [];
     } catch (e) {
         console.error('loadPeriods network error:', e);
         periods = [];
@@ -832,12 +876,9 @@ function initCalendar() {
 }
 
 /* ============================================================
-   Загрузка и полный рендер задач
+   Загрузка/мерж/сортировка
    ============================================================ */
 function mergeComments(localComments, serverComments) {
-    // Сервер отдаёт массив с id 1..N. Локально могут быть временные (<0).
-    // Стратегия: берём серверные, а временные (которых ещё нет на сервере)
-    // добавляем в конец — чтобы не терять только что отправленные.
     const local = Array.isArray(localComments) ? localComments : [];
     const server = Array.isArray(serverComments) ? serverComments : [];
     const serverKeys = new Set(server.map(c => `${c.time}||${c.text || ''}||${c.audio || ''}`));
@@ -847,7 +888,6 @@ function mergeComments(localComments, serverComments) {
 
 function mergeTask(localTask, serverTask) {
     const merged = Object.assign({}, serverTask);
-    // если по задаче ещё есть незаписанные изменения — оставляем локальные поля
     if (pendingTasks.has(String(serverTask.id))) {
         merged.title = localTask.title;
         merged.description = localTask.description;
@@ -855,14 +895,12 @@ function mergeTask(localTask, serverTask) {
         merged.status = localTask.status;
         merged.comments = mergeComments(localTask.comments, serverTask.comments);
     } else {
-        // даже без pending — если есть локальные временные комменты, не теряем
         merged.comments = mergeComments(localTask.comments, serverTask.comments);
     }
     return merged;
 }
 
 async function loadTasks() {
-    // не дёргаем сервер, пока есть незавершённые записи
     if (pendingWrites > 0) return;
     try {
         const data = await apiCall('GET');
@@ -881,8 +919,6 @@ async function loadTasks() {
             const lt = localById.get(String(st.id));
             return lt ? mergeTask(lt, st) : st;
         });
-        // локальные временные задачи (которых ещё нет на сервере) — сохраняем
-        // (на практике их нет: POST сразу даёт id; оставим на всякий случай)
         sortAndRenderTasks();
     } catch (e) { console.error(e); }
 }
@@ -961,7 +997,6 @@ function commentItemHtml(taskId, c, now) {
     if (c.audio) inner += `<audio controls src="data:audio/webm;base64,${c.audio}" style="height:28px;max-width:220px;"></audio>`;
     inner += `<span class="comment-time">${c.time}</span>`;
 
-    // бейдж дедлайна + крестик очистки
     if (c.deadline) {
         inner += `<span class="comment-deadline-wrap">
             <span class="comment-deadline ${cOverdue ? 'overdue' : ''}" data-cdl="${c.id}"
@@ -984,6 +1019,12 @@ function commentItemHtml(taskId, c, now) {
         ${inner}
         <button class="btn-comment-del" onclick="event.stopPropagation();deleteComment(${taskId}, ${c.id})">✕</button>
     </div>`;
+}
+
+function applyCardColor(card, color) {
+    card.style.backgroundColor = color;
+    if (isLightColor(color)) card.classList.add('light-bg');
+    else card.classList.remove('light-bg');
 }
 
 function renderTasks() {
@@ -1014,6 +1055,7 @@ function renderTasks() {
         if (activeTaskId === task.id) cardClass += ' active';
         if (isOverdue) cardClass += ' overdue';
         if (hasOverdueComment) cardClass += ' has-overdue-comment';
+        if (isLightColor(state.color)) cardClass += ' light-bg';
         card.className = cardClass;
         card.style.backgroundColor = state.color;
         card.style.borderColor = isOverdue ? 'var(--overdue-border)' : 'transparent';
@@ -1034,11 +1076,8 @@ function renderTasks() {
             task.comments.forEach(c => { commentsHtml += commentItemHtml(task.id, c, now); });
         }
 
-        let paletteDropdownHtml = `<details class="palette-details"><summary class="palette-summary">🎨</summary><div class="palette-dropdown">`;
-        PALETTE_COLORS.forEach(c => {
-            paletteDropdownHtml += `<div class="inline-cell" style="background-color: ${c};" onclick="event.stopPropagation();changeTaskColor(${task.id}, '${c}')"></div>`;
-        });
-        paletteDropdownHtml += '</div></details>';
+        // Палитра: при клике открывается портал в body — гарантированно выше всего
+        let paletteDropdownHtml = `<button class="palette-summary" onclick="event.stopPropagation();openPalettePortal(event, ${task.id})">🎨</button>`;
 
         card.innerHTML = `
             <div class="task-row">
@@ -1091,31 +1130,129 @@ function renderTasks() {
 }
 
 /* ============================================================
-   Шаг 1 у datetime-local при прокрутке
+   Портал палитры — рендерится в body, поверх всего
    ============================================================ */
+let activePalettePortal = null;
+let activePaletteTaskId = null;
+
+function closePalettePortal() {
+    if (activePalettePortal && activePalettePortal.parentElement) activePalettePortal.remove();
+    activePalettePortal = null;
+    activePaletteTaskId = null;
+    document.removeEventListener('mousedown', onDocMouseDownForPalette, true);
+    document.removeEventListener('keydown', onKeyDownForPalette, true);
+    window.removeEventListener('resize', closePalettePortal);
+    window.removeEventListener('scroll', closePalettePortal, true);
+}
+
+function onDocMouseDownForPalette(e) {
+    if (!activePalettePortal) return;
+    if (activePalettePortal.contains(e.target)) return;
+    closePalettePortal();
+}
+function onKeyDownForPalette(e) {
+    if (e.key === 'Escape') closePalettePortal();
+}
+
+function openPalettePortal(ev, taskId) {
+    ev.stopPropagation();
+    // если уже открыт для этой же задачи — закрываем (toggle)
+    if (activePaletteTaskId === taskId && activePalettePortal) {
+        closePalettePortal();
+        return;
+    }
+    closePalettePortal();
+
+    const btn = ev.currentTarget;
+    const rect = btn.getBoundingClientRect();
+    const portal = document.createElement('div');
+    portal.className = 'palette-portal';
+    // позиционируем под кнопкой
+    let top = rect.bottom + 6;
+    let left = rect.right - 5 * 22 - 12; // 5 колонок * (18+4) + паддинги
+    if (left < 8) left = 8;
+    // если не влезает — над кнопкой
+    const estHeight = 2 * 22 + 12 + 4;
+    if (top + estHeight > window.innerHeight - 8) {
+        top = rect.top - estHeight - 6;
+        if (top < 8) top = 8;
+    }
+    portal.style.top = top + 'px';
+    portal.style.left = left + 'px';
+
+    PALETTE_COLORS.forEach(color => {
+        const cell = document.createElement('div');
+        cell.className = 'inline-cell';
+        cell.style.backgroundColor = color;
+        cell.title = color;
+        cell.onclick = (e) => {
+            e.stopPropagation();
+            changeTaskColor(taskId, color);
+            closePalettePortal();
+        };
+        portal.appendChild(cell);
+    });
+
+    document.body.appendChild(portal);
+    activePalettePortal = portal;
+    activePaletteTaskId = taskId;
+
+    setTimeout(() => {
+        document.addEventListener('mousedown', onDocMouseDownForPalette, true);
+        document.addEventListener('keydown', onKeyDownForPalette, true);
+        window.addEventListener('resize', closePalettePortal);
+        window.addEventListener('scroll', closePalettePortal, true);
+    }, 0);
+}
+
+/* ============================================================
+   Шаг 1 у datetime-local — capture + нативный step
+   ============================================================ */
+function stepDatetime(inp, deltaMin, shiftHour) {
+    const step = shiftHour ? 60 : 1;
+    if (!inp.value) {
+        const now = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        inp.value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    }
+    const cur = new Date(inp.value);
+    if (isNaN(cur.getTime())) return;
+    cur.setMinutes(cur.getMinutes() + deltaMin * step);
+    const pad = n => String(n).padStart(2, '0');
+    inp.value = `${cur.getFullYear()}-${pad(cur.getMonth()+1)}-${pad(cur.getDate())}T${pad(cur.getHours())}:${pad(cur.getMinutes())}`;
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function wheelHandlerCapture(e) {
+    // срабатывает только если цель — datetime-local (или его сегмент)
+    let t = e.target;
+    if (!t || !t.matches) return;
+    if (!t.matches('input[type="datetime-local"]')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const delta = e.deltaY < 0 ? 1 : -1;
+    stepDatetime(t, delta, e.shiftKey);
+}
+
 function attachWheelStepFix() {
+    // capture-фаза на window: перехватываем до нативного скролла
+    if (!window.__dtWheelBound) {
+        window.__dtWheelBound = true;
+        window.addEventListener('wheel', wheelHandlerCapture, { capture: true, passive: false });
+    }
+    // плюс ставим step=60 всем datetime-local, чтобы даже нативное шло по 1 минуте
     document.querySelectorAll('input[type="datetime-local"]').forEach(inp => {
-        if (inp.dataset.wheelBound === '1') return;
-        inp.dataset.wheelBound = '1';
-        inp.addEventListener('wheel', (e) => {
-            // только если пользователь навёл именно на этот input
-            if (document.activeElement !== inp && !inp.matches(':hover')) return;
-            e.preventDefault();
-            const delta = e.deltaY < 0 ? 1 : -1;         // вверх — +1, вниз — −1
-            const step = e.shiftKey ? 60 : 1;            // Shift = час
-            if (!inp.value) {
-                const now = new Date();
-                const pad = n => String(n).padStart(2, '0');
-                inp.value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-            }
-            const cur = new Date(inp.value);
-            if (isNaN(cur.getTime())) return;
-            cur.setMinutes(cur.getMinutes() + delta * step);
-            const pad = n => String(n).padStart(2, '0');
-            inp.value = `${cur.getFullYear()}-${pad(cur.getMonth()+1)}-${pad(cur.getDate())}T${pad(cur.getHours())}:${pad(cur.getMinutes())}`;
-            // триггерим change, чтобы сработали onchange-обработчики
-            inp.dispatchEvent(new Event('change', { bubbles: true }));
-        }, { passive: false });
+        inp.step = 60;
+        if (inp.dataset.wheelBound !== '1') {
+            inp.dataset.wheelBound = '1';
+            inp.addEventListener('wheel', (e) => {
+                // дубль-обработчик на самом input (на случай, если window-capture не сработал)
+                if (e.defaultPrevented) return;
+                e.preventDefault();
+                const delta = e.deltaY < 0 ? 1 : -1;
+                stepDatetime(inp, delta, e.shiftKey);
+            }, { passive: false });
+        }
     });
 }
 
@@ -1141,7 +1278,7 @@ function setStatusCircle(taskId, checked) {
 
 function setCardBg(taskId, color) {
     const card = cardEl(taskId); if (!card) return;
-    card.style.backgroundColor = color;
+    applyCardColor(card, color);
 }
 
 function updateCardOverdueState(taskId) {
@@ -1170,7 +1307,6 @@ function updateCommentDom(taskId, commentId) {
     const txtEl = el.querySelector('.comment-text');
     if (txtEl && txtEl.innerText !== (c.text || '')) txtEl.innerText = c.text || '';
 
-    // пересобираем блок бейджа (проще, чем точечно править)
     let wrap = el.querySelector('.comment-deadline-wrap');
     if (wrap) wrap.remove();
     const content = el.querySelector('.comment-content');
@@ -1256,7 +1392,6 @@ function toggleCommentDeadlineInput(taskId) {
     }
 }
 
-/* ---------- редактирование дедлайна существующего комментария ---------- */
 function startEditCommentDeadline(taskId, commentId, badgeEl) {
     document.querySelectorAll('.comment-deadline-input').forEach(inp => {
         if (inp.dataset.temp === '1') inp.remove();
@@ -1269,6 +1404,7 @@ function startEditCommentDeadline(taskId, commentId, badgeEl) {
     input.type = 'datetime-local';
     input.className = 'comment-deadline-input';
     input.dataset.temp = '1';
+    input.step = 60;
     input.value = toLocalInputValue(c.deadline);
 
     const prevDisplay = badgeEl.style.display;
@@ -1326,7 +1462,6 @@ function clearCommentDeadline(taskId, commentId) {
     });
 }
 
-/* ---------- редактирование текста комментария ---------- */
 function updateCommentText(taskId, commentId, el) {
     const task = currentTasks.find(t => t.id === taskId);
     if (!task || !task.comments) return;
@@ -1477,7 +1612,6 @@ function updateTaskDeadlineInline(id, val) {
 
     renderCalendar();
 
-    // после успешной записи — пересортировать (чтобы задача встала на новое место)
     apiWrite(id, 'PUT', { id: task.id, deadline: formatted })
         .then(() => { if (pendingWrites === 0) sortAndRenderTasks(); })
         .catch(err => console.error(err));
