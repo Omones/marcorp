@@ -160,7 +160,6 @@
             border: 1px solid var(--border); border-radius: 4px; font-size: 13px; outline: none;
             max-width: 100%;
         }
-        /* Шаг ровно 1 минута на нативном уровне */
         input[type="datetime-local"] { step: 60; }
 
         button {
@@ -190,10 +189,8 @@
             gap: 6px; width: 100%; box-sizing: border-box; cursor: pointer;
             position: relative;
             color: var(--text);
-            /* плавный переход при смене цвета */
             transition: background-color .15s, color .15s;
         }
-        /* читаемый текст на светлом фоне */
         .task-card.light-bg { color: #111; }
         .task-card.light-bg .editable-title,
         .task-card.light-bg .editable-desc,
@@ -276,22 +273,13 @@
         .task-meta-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; position: relative; }
         .btn-del { background: var(--primary); padding: 4px 8px; font-size: 11px; border-radius: 4px; }
 
-        /* ---------- ПАЛИТРА ЦВЕТА КАРТОЧКИ ---------- */
-        .palette-details { position: relative; display: inline-block; }
-        .palette-summary { list-style: none; background: #3a3b45; padding: 4px 8px; font-size: 12px; border-radius: 4px; cursor: pointer; user-select: none; }
-        .palette-summary::-webkit-details-marker { display: none; }
-        /* выпадашка теперь рендерится в body при открытии, но на всякий случай */
-        .palette-dropdown {
-            position: absolute; top: 28px; right: 0; background: #20222a;
-            border: 1px solid #3e424c; padding: 6px; border-radius: 6px;
-            display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
-            z-index: 2147483000;
-            box-shadow: 0 6px 16px rgba(0,0,0,0.6);
+        /* ---------- ПАЛИТРА ---------- */
+        .palette-summary {
+            background: #3a3b45; color: var(--text); border: 1px solid var(--border);
+            padding: 4px 8px; font-size: 12px; border-radius: 4px; cursor: pointer;
+            user-select: none;
         }
-        .inline-cell { width: 18px; height: 18px; border-radius: 3px; cursor: pointer; border: 1px solid rgba(255,255,255,0.1); }
-        .inline-cell:hover { transform: scale(1.1); border-color: var(--text); }
-
-        /* портал палитры в body */
+        .palette-summary:hover { border-color: var(--text); }
         .palette-portal {
             position: fixed;
             z-index: 2147483000;
@@ -304,6 +292,8 @@
             gap: 4px;
             box-shadow: 0 6px 16px rgba(0,0,0,0.6);
         }
+        .inline-cell { width: 18px; height: 18px; border-radius: 3px; cursor: pointer; border: 1px solid rgba(255,255,255,0.1); }
+        .inline-cell:hover { transform: scale(1.1); border-color: var(--text); }
 
         .comments-section {
             margin-top: 4px; padding-top: 6px; border-top: 1px dashed rgba(255,255,255,.15);
@@ -328,9 +318,10 @@
         }
         .comment-content { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
         .comment-text {
-            color: var(--text); word-break: break-all; white-space: pre-wrap;
+            color: var(--text); word-break: break-word; white-space: pre-wrap;
             border: 1px solid transparent; border-radius: 3px; padding: 1px 3px; outline: none;
             transition: background .15s, border-color .15s;
+            font-family: inherit;
         }
         .comment-text:hover { border-color: rgba(255,255,255,.12); }
         .comment-text:focus { background: #0e0f12; border-color: var(--primary); }
@@ -363,7 +354,7 @@
 
         .comment-form { display: flex; gap: 6px; width: 100%; align-items: flex-end; margin-top: auto; flex-wrap: wrap; }
         .comment-input-wrap { flex: 1; min-width: 120px; display: flex; flex-direction: column; gap: 4px; }
-        .comment-input { padding: 6px 10px; font-size: 12px; background: #131417; min-height: 32px; max-height: 100px; overflow-y: auto; box-sizing: border-box; font-family: inherit; border: 1px solid var(--border); border-radius: 4px; outline: none; color: var(--text); }
+        .comment-input { padding: 6px 10px; font-size: 12px; background: #131417; min-height: 32px; max-height: 100px; overflow-y: auto; box-sizing: border-box; font-family: inherit; border: 1px solid var(--border); border-radius: 4px; outline: none; color: var(--text); white-space: pre-wrap; }
         .comment-input:focus { border-color: var(--primary); }
 
         .comment-deadline-row { display: none; gap: 6px; align-items: center; }
@@ -517,9 +508,18 @@ let playedDeadlines = new Set();
 
 let periods = [];
 
+/* Заменены слишком светлые цвета на более тёмные */
 const PALETTE_COLORS = [
-    '#1e1f25', '#b90f2d', '#1f7246', '#0f6cb9', '#b98c0f',
-    '#7c0fb9', '#b9570f', '#0fb9b3', '#5bb90f', '#444854'
+    '#1e1f25',  // тёмно-графитовый
+    '#b90f2d',  // красный
+    '#1f7246',  // тёмно-зелёный
+    '#0f6cb9',  // синий
+    '#8a6a00',  // тёмно-янтарный (был #b98c0f)
+    '#7c0fb9',  // фиолетовый
+    '#b9570f',  // оранжевый
+    '#0b6e6a',  // тёмно-бирюзовый (был #0fb9b3)
+    '#2e7d0e',  // тёмно-зелёный (был #5bb90f)
+    '#444854'   // серый
 ];
 
 /* ============================================================
@@ -533,7 +533,6 @@ function isLightColor(hex) {
     const r = parseInt(h.substring(0, 2), 16);
     const g = parseInt(h.substring(2, 4), 16);
     const b = parseInt(h.substring(4, 6), 16);
-    // относительная яркость (sRGB)
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
     return lum > 150;
 }
@@ -986,14 +985,37 @@ function toLocalInputValue(deadlineStr) {
     return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/* ---------- текст комментария: сериализация/десериализация ---------- */
+function commentTextToHtml(text) {
+    // text — plain text с \n; превращаем в HTML с <br>
+    if (!text) return '';
+    return escapeHtml(text).replace(/\n/g, '<br>');
+}
+function escapeHtml(s) {
+    return String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+function normalizeEditableHtmlToText(el) {
+    // innerText учитывает <br>/<div> как переносы строк
+    let t = el.innerText || '';
+    t = t.replace(/\r\n?/g, '\n');
+    // схлопываем хвостовые пробелы в строках, но сохраняем \n
+    t = t.split('\n').map(line => line.replace(/[ \t]+$/,'')).join('\n');
+    return t.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function commentItemHtml(taskId, c, now) {
     const cDl = parseCommentDeadline(c.deadline);
     const cOverdue = cDl && cDl < now;
     let inner = `<div class="comment-content">`;
     inner += `<span class="comment-text" contenteditable="true"
+                data-raw-text="${escapeHtml(c.text || '')}"
                 onblur="updateCommentText(${taskId}, ${c.id}, this)"
                 onkeydown="handleCommentTextKey(event, ${taskId}, ${c.id}, this)"
-              >${c.text || ''}</span>`;
+              >${commentTextToHtml(c.text || '')}</span>`;
     if (c.audio) inner += `<audio controls src="data:audio/webm;base64,${c.audio}" style="height:28px;max-width:220px;"></audio>`;
     inner += `<span class="comment-time">${c.time}</span>`;
 
@@ -1033,7 +1055,7 @@ function renderTasks() {
 
     if (activeInput && activeInput.classList.contains('comment-input')) {
         savedInputTaskId = parseInt(activeInput.id.replace('c-input-', ''));
-        savedCommentText = activeInput.innerHTML;
+        savedCommentText = activeInput.innerText;
     }
 
     const container = document.getElementById('taskList');
@@ -1076,8 +1098,7 @@ function renderTasks() {
             task.comments.forEach(c => { commentsHtml += commentItemHtml(task.id, c, now); });
         }
 
-        // Палитра: при клике открывается портал в body — гарантированно выше всего
-        let paletteDropdownHtml = `<button class="palette-summary" onclick="event.stopPropagation();openPalettePortal(event, ${task.id})">🎨</button>`;
+        let paletteBtnHtml = `<button class="palette-summary" onclick="event.stopPropagation();openPalettePortal(event, ${task.id})">🎨</button>`;
 
         card.innerHTML = `
             <div class="task-row">
@@ -1090,7 +1111,7 @@ function renderTasks() {
                     <div class="editable-desc" contenteditable="true" onblur="updateTaskInline(${task.id}, this, 'description')">${task.description || ''}</div>
                 </div>
                 <div class="task-meta-right">
-                    ${paletteDropdownHtml}
+                    ${paletteBtnHtml}
                     <input type="datetime-local" value="${localDeadline}" onchange="updateTaskDeadlineInline(${task.id}, this.value)" style="padding:3px 6px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:3px; ${isOverdue ? 'color: #ff4a6b; border-color: var(--overdue-border);' : ''}">
                     <button class="btn-action btn-del" onclick="event.stopPropagation();deleteTask(${task.id})">✕</button>
                 </div>
@@ -1116,7 +1137,7 @@ function renderTasks() {
         if (savedInputTaskId === task.id) {
             const restoredInput = document.getElementById(`c-input-${task.id}`);
             if (restoredInput) {
-                restoredInput.innerHTML = savedCommentText; restoredInput.focus();
+                restoredInput.innerText = savedCommentText; restoredInput.focus();
                 const range = document.createRange(); const sel = window.getSelection();
                 range.selectNodeContents(restoredInput); range.collapse(false);
                 sel.removeAllRanges(); sel.addRange(range);
@@ -1156,7 +1177,6 @@ function onKeyDownForPalette(e) {
 
 function openPalettePortal(ev, taskId) {
     ev.stopPropagation();
-    // если уже открыт для этой же задачи — закрываем (toggle)
     if (activePaletteTaskId === taskId && activePalettePortal) {
         closePalettePortal();
         return;
@@ -1167,11 +1187,9 @@ function openPalettePortal(ev, taskId) {
     const rect = btn.getBoundingClientRect();
     const portal = document.createElement('div');
     portal.className = 'palette-portal';
-    // позиционируем под кнопкой
     let top = rect.bottom + 6;
-    let left = rect.right - 5 * 22 - 12; // 5 колонок * (18+4) + паддинги
+    let left = rect.right - 5 * 22 - 12;
     if (left < 8) left = 8;
-    // если не влезает — над кнопкой
     const estHeight = 2 * 22 + 12 + 4;
     if (top + estHeight > window.innerHeight - 8) {
         top = rect.top - estHeight - 6;
@@ -1206,8 +1224,9 @@ function openPalettePortal(ev, taskId) {
 }
 
 /* ============================================================
-   Шаг 1 у datetime-local — capture + нативный step
+   СТОПУДОВЫЙ ФИКС КОЛЕСА ДЛЯ datetime-local
    ============================================================ */
+let __dtWheelFixBound = false;
 function stepDatetime(inp, deltaMin, shiftHour) {
     const step = shiftHour ? 60 : 1;
     if (!inp.value) {
@@ -1223,35 +1242,44 @@ function stepDatetime(inp, deltaMin, shiftHour) {
     inp.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-function wheelHandlerCapture(e) {
-    // срабатывает только если цель — datetime-local (или его сегмент)
-    let t = e.target;
-    if (!t || !t.matches) return;
-    if (!t.matches('input[type="datetime-local"]')) return;
+function findDatetimeInPath(path) {
+    if (!path) return null;
+    for (const el of path) {
+        if (el && el.matches && el.matches('input[type="datetime-local"]')) return el;
+    }
+    return null;
+}
+
+function globalDtWheelHandler(e) {
+    // composedPath работает и для shadow-DOM сегментов пикера
+    const dt = findDatetimeInPath(e.composedPath ? e.composedPath() : null);
+    if (!dt) return;
     e.preventDefault();
-    e.stopPropagation();
+    e.stopImmediatePropagation();
     const delta = e.deltaY < 0 ? 1 : -1;
-    stepDatetime(t, delta, e.shiftKey);
+    stepDatetime(dt, delta, e.shiftKey);
 }
 
 function attachWheelStepFix() {
-    // capture-фаза на window: перехватываем до нативного скролла
-    if (!window.__dtWheelBound) {
-        window.__dtWheelBound = true;
-        window.addEventListener('wheel', wheelHandlerCapture, { capture: true, passive: false });
+    // 1) глобально на window в capture-фазе — перехватывает всё, включая shadow-DOM
+    if (!__dtWheelFixBound) {
+        __dtWheelFixBound = true;
+        window.addEventListener('wheel', globalDtWheelHandler, { capture: true, passive: false });
+        // на всякий случай — на document (в некоторых браузерах window-capture не ловит shadow)
+        document.addEventListener('wheel', globalDtWheelHandler, { capture: true, passive: false });
     }
-    // плюс ставим step=60 всем datetime-local, чтобы даже нативное шло по 1 минуте
+    // 2) step=60 для всех полей — если нативное всё же сработает, шаг = 1 минута
     document.querySelectorAll('input[type="datetime-local"]').forEach(inp => {
         inp.step = 60;
         if (inp.dataset.wheelBound !== '1') {
             inp.dataset.wheelBound = '1';
+            // 3) плюс локальный обработчик — на случай, если что-то пойдёт не так
             inp.addEventListener('wheel', (e) => {
-                // дубль-обработчик на самом input (на случай, если window-capture не сработал)
-                if (e.defaultPrevented) return;
                 e.preventDefault();
+                e.stopImmediatePropagation();
                 const delta = e.deltaY < 0 ? 1 : -1;
                 stepDatetime(inp, delta, e.shiftKey);
-            }, { passive: false });
+            }, { passive: false, capture: true });
         }
     });
 }
@@ -1305,7 +1333,14 @@ function updateCommentDom(taskId, commentId) {
     el.classList.toggle('overdue', !!cOverdue);
 
     const txtEl = el.querySelector('.comment-text');
-    if (txtEl && txtEl.innerText !== (c.text || '')) txtEl.innerText = c.text || '';
+    if (txtEl) {
+        const desired = c.text || '';
+        const current = normalizeEditableHtmlToText(txtEl);
+        if (current !== desired) {
+            txtEl.innerHTML = commentTextToHtml(desired);
+            txtEl.dataset.rawText = escapeHtml(desired);
+        }
+    }
 
     let wrap = el.querySelector('.comment-deadline-wrap');
     if (wrap) wrap.remove();
@@ -1375,7 +1410,7 @@ function handleCommentTextKey(e, taskId, commentId, el) {
     if (e.key === 'Escape') {
         const task = currentTasks.find(t => t.id === taskId);
         const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
-        if (c) el.innerText = c.text || '';
+        if (c) el.innerHTML = commentTextToHtml(c.text || '');
         el.blur();
     }
 }
@@ -1467,9 +1502,13 @@ function updateCommentText(taskId, commentId, el) {
     if (!task || !task.comments) return;
     const c = task.comments.find(x => String(x.id) === String(commentId));
     if (!c) return;
-    const newText = el.innerText.replace(/\s+$/,'').trim();
+
+    const newText = normalizeEditableHtmlToText(el);
     if (newText === (c.text || '')) return;
-    if (!newText && !c.audio) { el.innerText = c.text || ''; return; }
+    if (!newText && !c.audio) {
+        el.innerHTML = commentTextToHtml(c.text || '');
+        return;
+    }
     c.text = newText;
     apiWrite(taskId, 'PUT', {
         id: taskId,
@@ -1512,8 +1551,9 @@ function addTask() {
 
 function addComment(taskId) {
     const input = document.getElementById(`c-input-${taskId}`);
-    if (!input || !input.innerText.trim()) return;
-    const text = input.innerText.trim();
+    if (!input) return;
+    const text = normalizeEditableHtmlToText(input);
+    if (!text) return;
     input.innerHTML = '';
 
     const dlInput = document.getElementById(`c-dl-${taskId}`);
@@ -1679,7 +1719,10 @@ function toggleSpeechToText(taskId) {
         for (let i = e.resultIndex; i < e.results.length; i++) {
             txt += e.results[i][0].transcript;
         }
-        if (input) input.innerText = (input.innerText ? input.innerText + ' ' : '') + txt.trim();
+        if (input) {
+            const cur = input.innerText ? input.innerText + ' ' : '';
+            input.innerText = cur + txt.trim();
+        }
     };
     speechRec.onerror = (e) => console.warn('Speech error', e.error);
     speechRec.onend = () => {
