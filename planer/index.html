@@ -3,6 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="https://marcorp.ru/assets/images/-1.ico" type="image/x-icon">
+    <link rel="shortcut icon" href="https://marcorp.ru/assets/images/-1.ico" type="image/x-icon">
     <title>Мини Таск-Трекер Pro</title>
     <style>
         :root {
@@ -162,6 +164,17 @@
         }
         input[type="datetime-local"] { step: 60; }
 
+        /* Обёртка + прозрачный щит для datetime-local, чтобы убить нативное колесо */
+        .dt-wrap { position: relative; display: inline-block; max-width: 100%; }
+        .dt-wrap > input[type="datetime-local"] { display: block; }
+        .dt-wheel-shield {
+            position: absolute;
+            inset: 0;
+            z-index: 5;
+            cursor: text;
+            background: transparent;
+        }
+
         button {
             background: var(--primary); color: white; border: none; padding: 10px;
             border-radius: 4px; font-size: 13px; cursor: pointer; font-weight: bold;
@@ -203,7 +216,7 @@
         .task-card.light-bg .status-circle { border-color: #333; }
         .task-card.light-bg .btn-del { color: #fff; }
         .task-card.light-bg .comment-item { background: rgba(255,255,255,.55); }
-        .task-card.light-bg .comment-deadline { background: rgba(255,255,255,.7); border-color: #999; }
+        .task-card.light-bg .comment-deadline { background: rgba(255,255,255,.75); border-color: #888; }
         .task-card.light-bg .comment-time { color: #444 !important; }
         .task-card.light-bg .editable-title:focus,
         .task-card.light-bg .editable-desc:focus { background: #fff; }
@@ -325,27 +338,60 @@
         }
         .comment-text:hover { border-color: rgba(255,255,255,.12); }
         .comment-text:focus { background: #0e0f12; border-color: var(--primary); }
+
+        /* строка с датой создания комментария и бейджем напоминания — в одну линию */
+        .comment-meta-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 2px;
+        }
         .comment-time { color: var(--text-secondary); font-size: 10px; flex-shrink: 0; }
 
-        .comment-deadline-wrap { display: inline-flex; align-items: center; gap: 2px; width: fit-content; margin-top: 2px; }
-        .comment-deadline {
+        .comment-deadline-wrap {
             display: inline-flex; align-items: center; gap: 4px;
-            font-size: 10px; color: var(--text-secondary);
-            padding: 1px 5px; border-radius: 3px; background: #1c1d22;
-            border: 1px solid var(--border); cursor: pointer; user-select: none;
+            flex-shrink: 0;
         }
-        .comment-deadline:hover { border-color: var(--text); }
-        .comment-deadline.overdue { color: #ff4a6b; border-color: var(--overdue-border); }
+        .comment-deadline {
+            display: inline-flex; align-items: center; gap: 5px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #ffb3c0;
+            padding: 2px 8px;
+            border-radius: 4px;
+            background: rgba(185, 15, 45, 0.18);
+            border: 1px solid rgba(255, 74, 107, 0.45);
+            cursor: pointer;
+            user-select: none;
+            line-height: 1.4;
+        }
+        .comment-deadline:hover { border-color: #ff4a6b; background: rgba(185, 15, 45, 0.3); }
+        .comment-deadline.overdue {
+            color: #ff4a6b;
+            border-color: var(--overdue-border);
+            background: rgba(185, 15, 45, 0.3);
+        }
+        .task-card.light-bg .comment-deadline {
+            color: #7a0a1e;
+            background: rgba(255, 74, 107, 0.18);
+            border-color: rgba(185, 15, 45, 0.55);
+        }
+        .task-card.light-bg .comment-deadline.overdue {
+            color: #a30820;
+            border-color: #a30820;
+        }
         .comment-deadline-clear {
             background: none; border: none; color: var(--text-secondary);
-            font-size: 11px; cursor: pointer; padding: 0 3px; line-height: 1;
+            font-size: 12px; cursor: pointer; padding: 0 4px; line-height: 1;
             border-radius: 3px;
         }
-        .comment-deadline-clear:hover { color: var(--primary); background: #1c1d22; }
+        .comment-deadline-clear:hover { color: var(--primary); background: rgba(185,15,45,.15); }
+        .task-card.light-bg .comment-deadline-clear { color: #7a0a1e; }
         .comment-deadline-input {
             display: inline-block; padding: 2px 6px; font-size: 11px;
             background: #131417; color: var(--text); border: 1px solid var(--primary);
-            border-radius: 3px; outline: none; margin-top: 2px;
+            border-radius: 3px; outline: none;
             max-width: 200px;
         }
 
@@ -508,17 +554,16 @@ let playedDeadlines = new Set();
 
 let periods = [];
 
-/* Заменены слишком светлые цвета на более тёмные */
 const PALETTE_COLORS = [
     '#1e1f25',  // тёмно-графитовый
     '#b90f2d',  // красный
     '#1f7246',  // тёмно-зелёный
     '#0f6cb9',  // синий
-    '#8a6a00',  // тёмно-янтарный (был #b98c0f)
+    '#8a6a00',  // тёмно-янтарный
     '#7c0fb9',  // фиолетовый
     '#b9570f',  // оранжевый
-    '#0b6e6a',  // тёмно-бирюзовый (был #0fb9b3)
-    '#2e7d0e',  // тёмно-зелёный (был #5bb90f)
+    '#0b6e6a',  // тёмно-бирюзовый
+    '#2e7d0e',  // тёмно-зелёный
     '#444854'   // серый
 ];
 
@@ -987,7 +1032,6 @@ function toLocalInputValue(deadlineStr) {
 
 /* ---------- текст комментария: сериализация/десериализация ---------- */
 function commentTextToHtml(text) {
-    // text — plain text с \n; превращаем в HTML с <br>
     if (!text) return '';
     return escapeHtml(text).replace(/\n/g, '<br>');
 }
@@ -999,26 +1043,25 @@ function escapeHtml(s) {
         .replace(/"/g, '&quot;');
 }
 function normalizeEditableHtmlToText(el) {
-    // innerText учитывает <br>/<div> как переносы строк
     let t = el.innerText || '';
     t = t.replace(/\r\n?/g, '\n');
-    // схлопываем хвостовые пробелы в строках, но сохраняем \n
     t = t.split('\n').map(line => line.replace(/[ \t]+$/,'')).join('\n');
     return t.replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/* ---------- HTML одного комментария ---------- */
 function commentItemHtml(taskId, c, now) {
     const cDl = parseCommentDeadline(c.deadline);
     const cOverdue = cDl && cDl < now;
     let inner = `<div class="comment-content">`;
     inner += `<span class="comment-text" contenteditable="true"
-                data-raw-text="${escapeHtml(c.text || '')}"
                 onblur="updateCommentText(${taskId}, ${c.id}, this)"
                 onkeydown="handleCommentTextKey(event, ${taskId}, ${c.id}, this)"
               >${commentTextToHtml(c.text || '')}</span>`;
-    if (c.audio) inner += `<audio controls src="data:audio/webm;base64,${c.audio}" style="height:28px;max-width:220px;"></audio>`;
-    inner += `<span class="comment-time">${c.time}</span>`;
 
+    // строка метаданных: дата создания + бейдж напоминания справа
+    inner += `<div class="comment-meta-row">`;
+    inner += `<span class="comment-time">${c.time}</span>`;
     if (c.deadline) {
         inner += `<span class="comment-deadline-wrap">
             <span class="comment-deadline ${cOverdue ? 'overdue' : ''}" data-cdl="${c.id}"
@@ -1031,11 +1074,15 @@ function commentItemHtml(taskId, c, now) {
     } else {
         inner += `<span class="comment-deadline-wrap">
             <span class="comment-deadline ${cOverdue ? 'overdue' : ''}" data-cdl="${c.id}"
-                title="Добавить напоминание" style="opacity:.6"
+                title="Добавить напоминание" style="opacity:.7"
                 onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${c.id}, this)"
             >⏰ + напоминание</span>
         </span>`;
     }
+    inner += `</div>`;
+
+    if (c.audio) inner += `<audio controls src="data:audio/webm;base64,${c.audio}" style="height:28px;max-width:220px;margin-top:4px;"></audio>`;
+
     inner += `</div>`;
     return `<div class="comment-item ${cOverdue ? 'overdue' : ''}" data-comment-id="${c.id}">
         ${inner}
@@ -1151,7 +1198,7 @@ function renderTasks() {
 }
 
 /* ============================================================
-   Портал палитры — рендерится в body, поверх всего
+   Портал палитры
    ============================================================ */
 let activePalettePortal = null;
 let activePaletteTaskId = null;
@@ -1224,9 +1271,8 @@ function openPalettePortal(ev, taskId) {
 }
 
 /* ============================================================
-   СТОПУДОВЫЙ ФИКС КОЛЕСА ДЛЯ datetime-local
+   СТОПУДОВЫЙ ФИКС КОЛЕСА: прозрачный щит поверх поля
    ============================================================ */
-let __dtWheelFixBound = false;
 function stepDatetime(inp, deltaMin, shiftHour) {
     const step = shiftHour ? 60 : 1;
     if (!inp.value) {
@@ -1242,45 +1288,75 @@ function stepDatetime(inp, deltaMin, shiftHour) {
     inp.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-function findDatetimeInPath(path) {
-    if (!path) return null;
-    for (const el of path) {
-        if (el && el.matches && el.matches('input[type="datetime-local"]')) return el;
+function openPicker(inp) {
+    try {
+        inp.focus({ preventScroll: true });
+    } catch (e) { inp.focus(); }
+    if (typeof inp.showPicker === 'function') {
+        try { inp.showPicker(); } catch (e) {}
     }
-    return null;
 }
 
-function globalDtWheelHandler(e) {
-    // composedPath работает и для shadow-DOM сегментов пикера
-    const dt = findDatetimeInPath(e.composedPath ? e.composedPath() : null);
-    if (!dt) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    const delta = e.deltaY < 0 ? 1 : -1;
-    stepDatetime(dt, delta, e.shiftKey);
+/* Оборачиваем input в .dt-wrap и добавляем .dt-wheel-shield.
+   Колесо идёт на щит (не на input) → нативное поведение не срабатывает.
+   Клик по щиту → фокус + открытие пикера. */
+function installWheelShield(inp) {
+    if (!inp || inp.dataset.shieldInstalled === '1') return;
+    inp.dataset.shieldInstalled = '1';
+    inp.step = 60;
+
+    // обёртка
+    let wrap = inp.parentElement;
+    if (!wrap || !wrap.classList.contains('dt-wrap')) {
+        wrap = document.createElement('span');
+        wrap.className = 'dt-wrap';
+        inp.parentNode.insertBefore(wrap, inp);
+        wrap.appendChild(inp);
+    }
+    // сохраняем inline-стили ширины/размера input
+    if (!inp.style.width) inp.style.width = '100%';
+
+    // щит
+    if (!wrap.querySelector('.dt-wheel-shield')) {
+        const shield = document.createElement('span');
+        shield.className = 'dt-wheel-shield';
+        shield.setAttribute('aria-hidden', 'true');
+        wrap.appendChild(shield);
+
+        shield.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const delta = e.deltaY < 0 ? 1 : -1;
+            stepDatetime(inp, delta, e.shiftKey);
+        }, { passive: false });
+
+        shield.addEventListener('mousedown', (e) => {
+            // не даём событию уйти к input, но открываем пикер
+            e.preventDefault();
+            openPicker(inp);
+        });
+        shield.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openPicker(inp);
+        });
+    }
+
+    // страховка: глушим wheel и на самом input (если щит по каким-то причинам не сработал)
+    if (inp.dataset.wheelBound !== '1') {
+        inp.dataset.wheelBound = '1';
+        inp.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            const delta = e.deltaY < 0 ? 1 : -1;
+            stepDatetime(inp, delta, e.shiftKey);
+        }, { passive: false, capture: true });
+    }
 }
 
 function attachWheelStepFix() {
-    // 1) глобально на window в capture-фазе — перехватывает всё, включая shadow-DOM
-    if (!__dtWheelFixBound) {
-        __dtWheelFixBound = true;
-        window.addEventListener('wheel', globalDtWheelHandler, { capture: true, passive: false });
-        // на всякий случай — на document (в некоторых браузерах window-capture не ловит shadow)
-        document.addEventListener('wheel', globalDtWheelHandler, { capture: true, passive: false });
-    }
-    // 2) step=60 для всех полей — если нативное всё же сработает, шаг = 1 минута
     document.querySelectorAll('input[type="datetime-local"]').forEach(inp => {
-        inp.step = 60;
-        if (inp.dataset.wheelBound !== '1') {
-            inp.dataset.wheelBound = '1';
-            // 3) плюс локальный обработчик — на случай, если что-то пойдёт не так
-            inp.addEventListener('wheel', (e) => {
-                e.preventDefault();
-                e.stopImmediatePropagation();
-                const delta = e.deltaY < 0 ? 1 : -1;
-                stepDatetime(inp, delta, e.shiftKey);
-            }, { passive: false, capture: true });
-        }
+        installWheelShield(inp);
     });
 }
 
@@ -1338,17 +1414,18 @@ function updateCommentDom(taskId, commentId) {
         const current = normalizeEditableHtmlToText(txtEl);
         if (current !== desired) {
             txtEl.innerHTML = commentTextToHtml(desired);
-            txtEl.dataset.rawText = escapeHtml(desired);
         }
     }
 
-    let wrap = el.querySelector('.comment-deadline-wrap');
-    if (wrap) wrap.remove();
+    // пересобираем meta-row (время + бейдж)
+    let metaRow = el.querySelector('.comment-meta-row');
+    if (metaRow) metaRow.remove();
+
     const content = el.querySelector('.comment-content');
     if (content) {
-        let html = '';
+        let html = `<div class="comment-meta-row"><span class="comment-time">${c.time}</span>`;
         if (c.deadline) {
-            html = `<span class="comment-deadline-wrap">
+            html += `<span class="comment-deadline-wrap">
                 <span class="comment-deadline ${cOverdue ? 'overdue' : ''}" data-cdl="${c.id}"
                     title="Нажмите, чтобы изменить напоминание"
                     onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${commentId}, this)"
@@ -1357,16 +1434,20 @@ function updateCommentDom(taskId, commentId) {
                     onclick="event.stopPropagation();clearCommentDeadline(${taskId}, ${commentId})">✕</button>
             </span>`;
         } else {
-            html = `<span class="comment-deadline-wrap">
+            html += `<span class="comment-deadline-wrap">
                 <span class="comment-deadline" data-cdl="${c.id}"
-                    title="Добавить напоминание" style="opacity:.6"
+                    title="Добавить напоминание" style="opacity:.7"
                     onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${commentId}, this)"
                 >⏰ + напоминание</span>
             </span>`;
         }
+        html += `</div>`;
         const tmp = document.createElement('div');
         tmp.innerHTML = html;
-        content.appendChild(tmp.firstElementChild);
+        // вставляем перед <audio>, если есть, иначе в конец
+        const audioEl = content.querySelector('audio');
+        if (audioEl) content.insertBefore(tmp.firstElementChild, audioEl);
+        else content.appendChild(tmp.firstElementChild);
     }
 
     updateCardOverdueState(taskId);
@@ -1423,7 +1504,10 @@ function toggleCommentDeadlineInput(taskId) {
     btn.classList.toggle('active', isOpen);
     if (isOpen) {
         const input = document.getElementById(`c-dl-${taskId}`);
-        if (input) { input.focus(); if (input.showPicker) { try { input.showPicker(); } catch (e) {} } }
+        if (input) {
+            installWheelShield(input);
+            openPicker(input);
+        }
     }
 }
 
@@ -1479,6 +1563,7 @@ function startEditCommentDeadline(taskId, commentId, badgeEl) {
     }
 
     badgeEl.parentElement.appendChild(input);
+    installWheelShield(input);
     input.focus();
     if (input.showPicker) { try { input.showPicker(); } catch (e) {} }
 }
