@@ -529,19 +529,25 @@
             overflow-y: scroll;
             scrollbar-width: none; /* Firefox */
             -ms-overflow-style: none;  /* IE and Edge */
-            scroll-snap-type: y mandatory;
+            position: relative;
             border-left: 1px solid #2a2b30;
             border-right: 1px solid #2a2b30;
         }
         .cp-time-col::-webkit-scrollbar { display: none; }
+        .cp-time-inner {
+            display: flex; flex-direction: column;
+        }
+        .cp-time-pad {
+            height: 87.5px; /* (210 - 35) / 2 */
+            flex-shrink: 0;
+        }
         .cp-time-item {
             height: 35px; flex-shrink: 0;
             display: flex; align-items: center; justify-content: center;
             font-size: 14px; cursor: pointer; color: var(--text-secondary);
-            scroll-snap-align: center;
         }
         .cp-time-item:hover { background: rgba(255,255,255,0.05); }
-        .cp-time-item.selected { color: var(--text); font-weight: bold; font-size: 16px; }
+        .cp-time-item.selected { color: var(--text); font-weight: bold; font-size: 16px; background: rgba(185,15,45,0.3); border-radius: 4px; margin: 0 4px; }
         
         .cp-footer {
             display: flex; justify-content: space-between; align-items: center;
@@ -1143,6 +1149,13 @@ function formatCommentDeadlineShort(deadlineStr) {
     return `${pad(d.getDate())}.${pad(d.getMonth()+1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function formatFullDeadline(deadlineStr) {
+    const d = parseCommentDeadline(deadlineStr);
+    if (!d) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(d.getDate())}.${pad(d.getMonth()+1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function toLocalInputValue(deadlineStr) {
     const d = parseCommentDeadline(deadlineStr);
     if (!d) return '';
@@ -1256,7 +1269,7 @@ function renderTasks() {
         };
 
         const localDeadline = task.deadline ? task.deadline.replace(' ', 'T').substring(0, 16) : '';
-        const displayDeadline = localDeadline ? localDeadline.replace('T', ' ') : '';
+        const displayDeadline = localDeadline ? formatFullDeadline(localDeadline) : '';
 
         let commentsHtml = '';
         if (task.comments && task.comments.length > 0) {
@@ -1277,8 +1290,8 @@ function renderTasks() {
                 </div>
                 <div class="task-meta-right">
                     ${paletteBtnHtml}
-                    <!-- Триггер для карточки -->
-                    <input type="text" readonly class="native-dt-replacement" value="${displayDeadline}" onclick="event.stopPropagation();openCustomPicker(this, 'dt-${task.id}')" style="padding:3px 6px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:3px; cursor:pointer; width:110px; text-align:center; ${isOverdue ? 'color: #ff4a6b; border-color: var(--overdue-border);' : ''}">
+                    <!-- Триггер для карточки (с годом) -->
+                    <input type="text" readonly class="native-dt-replacement" value="${displayDeadline}" onclick="event.stopPropagation();openCustomPicker(this, 'dt-${task.id}')" style="padding:3px 6px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:3px; cursor:pointer; width:120px; text-align:center; ${isOverdue ? 'color: #ff4a6b; border-color: var(--overdue-border);' : ''}">
                     <input type="hidden" id="dt-${task.id}" value="${localDeadline}" onchange="updateTaskDeadlineInline(${task.id}, this.value)">
                     
                     <button class="btn-action btn-del" onclick="event.stopPropagation();deleteTask(${task.id})">✕</button>
@@ -1321,9 +1334,9 @@ function renderTasks() {
 }
 
 /* ============================================================
-   КАСТОМНЫЙ ПИКЕР ДАТЫ И ВРЕМЕНИ (ID как в оригинале)
+   КАСТОМНЫЙ ПИКЕР ДАТЫ И ВРЕМЕНИ
    ============================================================ */
-let cpState = null; // Текущее состояние пикера
+let cpState = null;
 let activeTriggerInput = null;
 
 function closeCustomPicker(save = false) {
@@ -1335,7 +1348,6 @@ function closeCustomPicker(save = false) {
     const triggerInput = activeTriggerInput;
 
     if (save) {
-        // Собираем дату
         const y = cpState.viewYear;
         const m = String(cpState.viewMonth + 1).padStart(2, '0');
         const d = String(cpState.selectedDay).padStart(2, '0');
@@ -1353,7 +1365,6 @@ function closeCustomPicker(save = false) {
         }
     }
     
-    // Если это был временный пикер для комментария, удаляем скрытый инпут
     if (cpState.isTemp) {
         if (hiddenInput && hiddenInput.parentElement) hiddenInput.remove();
         if (triggerInput && triggerInput.parentElement) triggerInput.remove();
@@ -1396,13 +1407,12 @@ function renderCustomPicker() {
         overlay = document.createElement('div');
         overlay.id = 'cp-overlay';
         overlay.className = 'cp-overlay';
-        // Закрытие по клику вне окна
         overlay.addEventListener('mousedown', (e) => {
             if (e.target === overlay) closeCustomPicker(false);
         });
         document.body.appendChild(overlay);
     }
-    overlay.innerHTML = ''; // Очищаем перед перерисовкой
+    overlay.innerHTML = ''; 
 
     const container = document.createElement('div');
     container.className = 'cp-container';
@@ -1456,20 +1466,30 @@ function renderCustomPicker() {
     const hCol = document.createElement('div');
     hCol.className = 'cp-time-col';
     hCol.id = 'cp-h-col';
+    const hInner = document.createElement('div');
+    hInner.className = 'cp-time-inner';
+    hInner.innerHTML += `<div class="cp-time-pad"></div>`;
     for (let i = 0; i < 24; i++) {
         const sel = i === cpState.selectedHour ? 'selected' : '';
-        hCol.innerHTML += `<div class="cp-time-item ${sel}" data-val="${i}">${String(i).padStart(2, '0')}</div>`;
+        hInner.innerHTML += `<div class="cp-time-item ${sel}" data-val="${i}">${String(i).padStart(2, '0')}</div>`;
     }
+    hInner.innerHTML += `<div class="cp-time-pad"></div>`;
+    hCol.appendChild(hInner);
     main.appendChild(hCol);
 
     // МИНУТЫ
     const mCol = document.createElement('div');
     mCol.className = 'cp-time-col';
     mCol.id = 'cp-m-col';
+    const mInner = document.createElement('div');
+    mInner.className = 'cp-time-inner';
+    mInner.innerHTML += `<div class="cp-time-pad"></div>`;
     for (let i = 0; i < 60; i++) {
         const sel = i === cpState.selectedMinute ? 'selected' : '';
-        mCol.innerHTML += `<div class="cp-time-item ${sel}" data-val="${i}">${String(i).padStart(2, '0')}</div>`;
+        mInner.innerHTML += `<div class="cp-time-item ${sel}" data-val="${i}">${String(i).padStart(2, '0')}</div>`;
     }
+    mInner.innerHTML += `<div class="cp-time-pad"></div>`;
+    mCol.appendChild(mInner);
     main.appendChild(mCol);
 
     // ПОДВАЛ
@@ -1482,15 +1502,15 @@ function renderCustomPicker() {
     `;
     container.appendChild(footer);
 
+    const itemHeight = 35;
+
     // Прокрутка к выбранным значениям
     setTimeout(() => {
         const elH = hCol.querySelector(`.cp-time-item[data-val="${cpState.selectedHour}"]`);
         const elM = mCol.querySelector(`.cp-time-item[data-val="${cpState.selectedMinute}"]`);
-        // Сдвигаем так, чтобы элемент был по центру (210 / 2 - 35 / 2 = 87.5)
         if (elH) hCol.scrollTop = elH.offsetTop - 87.5;
         if (elM) mCol.scrollTop = elM.offsetTop - 87.5;
 
-        // Обработчики колесика
         const handleWheel = (e, col, isHour) => {
             e.preventDefault();
             e.stopPropagation();
@@ -1503,14 +1523,12 @@ function renderCustomPicker() {
             if (isHour) cpState.selectedHour = val;
             else cpState.selectedMinute = val;
 
-            // Обновляем выделение без полной перерисовки
             col.querySelectorAll('.cp-time-item').forEach(el => {
                 const v = parseInt(el.dataset.val);
                 el.classList.toggle('selected', v === val);
             });
             footer.querySelector('.cp-selected-preview').textContent = `${String(cpState.selectedHour).padStart(2,'0')}:${String(cpState.selectedMinute).padStart(2,'0')}`;
             
-            // Скроллим к элементу
             const targetEl = col.querySelector(`.cp-time-item[data-val="${val}"]`);
             if (targetEl) col.scrollTop = targetEl.offsetTop - 87.5;
         };
@@ -1550,7 +1568,6 @@ function startEditCommentDeadline(taskId, commentId, badgeEl) {
     const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
     if (!c) return;
 
-    // Создаём временный триггер и скрытое поле, чтобы переиспользовать openCustomPicker
     const tempId = `temp-dl-${Date.now()}`;
     const hiddenInput = document.createElement('input');
     hiddenInput.type = 'hidden';
@@ -1570,7 +1587,6 @@ function startEditCommentDeadline(taskId, commentId, badgeEl) {
     trigger.style.height = rect.height + 'px';
     document.body.appendChild(trigger);
 
-    // Слушаем изменение
     hiddenInput.addEventListener('change', () => {
         const newVal = hiddenInput.value;
         const newDeadline = newVal ? (newVal.length === 16 ? newVal + ':00' : newVal) : null;
@@ -1587,7 +1603,7 @@ function startEditCommentDeadline(taskId, commentId, badgeEl) {
     }, { once: true });
 
     openCustomPicker(trigger, tempId);
-    cpState.isTemp = true; // помечаем, что это временный
+    cpState.isTemp = true;
 }
 
 /* ============================================================
