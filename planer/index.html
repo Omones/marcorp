@@ -164,9 +164,18 @@
         }
         input[type="datetime-local"] { step: 60; }
 
-        /* Обёртка + прозрачный щит для datetime-local, чтобы убить нативное колесо */
-        .dt-wrap { position: relative; display: inline-block; max-width: 100%; }
-        .dt-wrap > input[type="datetime-local"] { display: block; }
+        /* Обёртка + прозрачный щит: колесо не достаёт до сегментов */
+        .dt-wrap {
+            position: relative;
+            display: inline-block;
+            max-width: 100%;
+            vertical-align: middle;
+        }
+        .dt-wrap > input[type="datetime-local"] {
+            display: block;
+            pointer-events: none;   /* мышь не взаимодействует с сегментами */
+            width: 100%;
+        }
         .dt-wheel-shield {
             position: absolute;
             inset: 0;
@@ -339,7 +348,6 @@
         .comment-text:hover { border-color: rgba(255,255,255,.12); }
         .comment-text:focus { background: #0e0f12; border-color: var(--primary); }
 
-        /* строка с датой создания комментария и бейджем напоминания — в одну линию */
         .comment-meta-row {
             display: flex;
             align-items: center;
@@ -459,6 +467,33 @@
         }
         @keyframes spin { to { transform: rotate(360deg); } }
 
+        /* стрелка вниз — есть просроченные ниже экрана */
+        .scroll-down-hint {
+            position: fixed;
+            right: 22px;
+            bottom: 22px;
+            width: 46px;
+            height: 46px;
+            border-radius: 50%;
+            background: var(--primary);
+            color: #fff;
+            border: none;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            font-size: 22px;
+            font-weight: bold;
+            cursor: pointer;
+            z-index: 10001;
+            box-shadow: 0 4px 16px rgba(185, 15, 45, 0.6);
+            animation: scrollHintPulse 1.2s ease-in-out infinite;
+        }
+        .scroll-down-hint.show { display: flex; }
+        @keyframes scrollHintPulse {
+            0%, 100% { transform: translateY(0); box-shadow: 0 4px 16px rgba(185,15,45,.6); }
+            50%      { transform: translateY(6px); box-shadow: 0 6px 22px rgba(185,15,45,.9); }
+        }
+
         @media (max-width: 900px) {
             .app-layout { flex-direction: column; }
             .sidebar {
@@ -485,6 +520,8 @@
     <span class="sync-spinner"></span>
     <span class="sync-text">Синхронизация…</span>
 </div>
+
+<button class="scroll-down-hint" id="scrollDownHint" title="Ниже есть просроченные задачи" onclick="scrollToNextOverdue()">▼</button>
 
 <div class="app-layout">
     <div class="sidebar">
@@ -530,7 +567,7 @@
             <div class="toolbar-right">
                 <button class="btn-excel" onclick="exportToExcel()">Выгрузить в Excel</button>
                 <select id="sortSelect" onchange="sortAndRenderTasks()">
-                    <option value="deadline_asc" selected>Ближайший дедлайн</option>
+                    <option value="deadline_asc" selected>Ближайший дедлайн (с учётом комментариев)</option>
                     <option value="deadline_desc">Поздний дедлайн</option>
                     <option value="id_desc">Сначала новые</option>
                     <option value="id_asc">Сначала старые</option>
@@ -555,21 +592,10 @@ let playedDeadlines = new Set();
 let periods = [];
 
 const PALETTE_COLORS = [
-    '#1e1f25',  // тёмно-графитовый
-    '#b90f2d',  // красный
-    '#1f7246',  // тёмно-зелёный
-    '#0f6cb9',  // синий
-    '#8a6a00',  // тёмно-янтарный
-    '#7c0fb9',  // фиолетовый
-    '#b9570f',  // оранжевый
-    '#0b6e6a',  // тёмно-бирюзовый
-    '#2e7d0e',  // тёмно-зелёный
-    '#444854'   // серый
+    '#1e1f25', '#b90f2d', '#1f7246', '#0f6cb9', '#8a6a00',
+    '#7c0fb9', '#b9570f', '#0b6e6a', '#2e7d0e', '#444854'
 ];
 
-/* ============================================================
-   Утилита: светлый ли цвет
-   ============================================================ */
 function isLightColor(hex) {
     if (!hex) return false;
     let h = String(hex).replace('#', '');
@@ -588,6 +614,9 @@ function isLightColor(hex) {
 let activeSyncCount = 0;
 const pendingTasks = new Map();
 let pendingWrites = 0;
+
+/* Очередь записей по taskId: гарантирует, что PUT по одной задаче идут строго по порядку */
+const taskWriteQueues = new Map(); // taskId -> Promise
 
 function markPending(taskId) {
     const k = String(taskId);
@@ -637,13 +666,20 @@ async function apiCall(method, payload = {}) {
     }
 }
 
-async function apiWrite(taskId, method, payload = {}) {
-    markPending(taskId);
-    try {
-        return await apiCall(method, payload);
-    } finally {
-        unmarkPending(taskId);
-    }
+/* apiWrite: последовательная запись по задаче */
+function apiWrite(taskId, method, payload = {}) {
+    const k = String(taskId);
+    const prev = taskWriteQueues.get(k) || Promise.resolve();
+    const next = prev.then(async () => {
+        markPending(k);
+        try {
+            return await apiCall(method, payload);
+        } finally {
+            unmarkPending(k);
+        }
+    }).catch(err => { console.error('write error', err); });
+    taskWriteQueues.set(k, next);
+    return next;
 }
 
 function apiCallBg(method, payload = {}) {
@@ -967,22 +1003,64 @@ async function loadTasks() {
     } catch (e) { console.error(e); }
 }
 
+/* Дедлайн задачи для сортировки: минимум из task.deadline и всех comment.deadline */
+function getTaskSortDeadline(task) {
+    let min = null;
+    if (task.deadline) {
+        const d = new Date(task.deadline.replace(' ', 'T'));
+        if (!isNaN(d.getTime())) min = d;
+    }
+    if (task.comments && task.comments.length) {
+        task.comments.forEach(c => {
+            if (!c.deadline) return;
+            const d = new Date(c.deadline);
+            if (isNaN(d.getTime())) return;
+            if (!min || d < min) min = d;
+        });
+    }
+    return min;
+}
+
 function sortAndRenderTasks() {
     const sortBy = document.getElementById('sortSelect').value;
-    currentTasks.sort((a, b) => {
+
+    // запомним позицию активной задачи, чтобы не сдвигать её, пока она развёрнута
+    const activeIndex = activeTaskId != null
+        ? currentTasks.findIndex(t => t.id === activeTaskId)
+        : -1;
+
+    const toSort = currentTasks.slice();
+    toSort.sort((a, b) => {
         if (sortBy === 'id_desc') return b.id - a.id;
         if (sortBy === 'id_asc') return a.id - b.id;
         if (sortBy === 'title_asc') return a.title.localeCompare(b.title);
         if (sortBy === 'deadline_asc') {
-            if (!a.deadline) return 1; if (!b.deadline) return -1;
-            return new Date(a.deadline) - new Date(b.deadline);
+            const da = getTaskSortDeadline(a);
+            const db = getTaskSortDeadline(b);
+            if (!da) return 1; if (!db) return -1;
+            return da - db;
         }
         if (sortBy === 'deadline_desc') {
-            if (!a.deadline) return 1; if (!b.deadline) return -1;
-            return new Date(b.deadline) - new Date(a.deadline);
+            const da = getTaskSortDeadline(a);
+            const db = getTaskSortDeadline(b);
+            if (!da) return 1; if (!db) return -1;
+            return db - da;
         }
         return 0;
     });
+
+    // Возвращаем активную задачу на её прежнее место
+    if (activeIndex >= 0 && activeTaskId != null) {
+        const activeTask = currentTasks.find(t => t.id === activeTaskId);
+        if (activeTask) {
+            const idxInSorted = toSort.findIndex(t => t.id === activeTaskId);
+            if (idxInSorted >= 0) toSort.splice(idxInSorted, 1);
+            const insertAt = Math.min(activeIndex, toSort.length);
+            toSort.splice(insertAt, 0, activeTask);
+        }
+    }
+
+    currentTasks = toSort;
     renderTasks();
 }
 
@@ -1030,7 +1108,6 @@ function toLocalInputValue(deadlineStr) {
     return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/* ---------- текст комментария: сериализация/десериализация ---------- */
 function commentTextToHtml(text) {
     if (!text) return '';
     return escapeHtml(text).replace(/\n/g, '<br>');
@@ -1049,7 +1126,6 @@ function normalizeEditableHtmlToText(el) {
     return t.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/* ---------- HTML одного комментария ---------- */
 function commentItemHtml(taskId, c, now) {
     const cDl = parseCommentDeadline(c.deadline);
     const cOverdue = cDl && cDl < now;
@@ -1058,8 +1134,6 @@ function commentItemHtml(taskId, c, now) {
                 onblur="updateCommentText(${taskId}, ${c.id}, this)"
                 onkeydown="handleCommentTextKey(event, ${taskId}, ${c.id}, this)"
               >${commentTextToHtml(c.text || '')}</span>`;
-
-    // строка метаданных: дата создания + бейдж напоминания справа
     inner += `<div class="comment-meta-row">`;
     inner += `<span class="comment-time">${c.time}</span>`;
     if (c.deadline) {
@@ -1080,9 +1154,7 @@ function commentItemHtml(taskId, c, now) {
         </span>`;
     }
     inner += `</div>`;
-
     if (c.audio) inner += `<audio controls src="data:audio/webm;base64,${c.audio}" style="height:28px;max-width:220px;margin-top:4px;"></audio>`;
-
     inner += `</div>`;
     return `<div class="comment-item ${cOverdue ? 'overdue' : ''}" data-comment-id="${c.id}">
         ${inner}
@@ -1132,10 +1204,14 @@ function renderTasks() {
         card.onclick = (e) => {
             if (e.target.closest('.task-meta-right') || e.target.closest('.comments-section') || e.target.closest('.status-circle') || e.target.closest('.palette-dropdown')) return;
             if (card.classList.contains('active') && (e.target.closest('.editable-title') || e.target.closest('.editable-desc') || e.target.closest('.checkbox-custom-label'))) return;
-            const isAlreadyActive = card.classList.contains('active');
+            const wasActive = card.classList.contains('active');
             document.querySelectorAll('.task-card').forEach(c => c.classList.remove('active'));
-            if (!isAlreadyActive) { card.classList.add('active'); activeTaskId = task.id; }
-            else { activeTaskId = null; }
+            if (!wasActive) { card.classList.add('active'); activeTaskId = task.id; }
+            else {
+                activeTaskId = null;
+                // при сворачивании — пересортировать
+                sortAndRenderTasks();
+            }
         };
 
         const localDeadline = task.deadline ? task.deadline.replace(' ', 'T').substring(0, 16) : '';
@@ -1194,8 +1270,49 @@ function renderTasks() {
 
     attachWheelStepFix();
     if (hasNewOverdue) playNotificationSound();
+    updateScrollDownHint();
     if (typeof renderCalendar === 'function') renderCalendar();
 }
+
+/* ============================================================
+   Стрелка вниз — есть просроченные ниже экрана
+   ============================================================ */
+function taskCardIsOverdueInDom(card) {
+    return card.classList.contains('overdue') || card.classList.contains('has-overdue-comment');
+}
+
+function updateScrollDownHint() {
+    const hint = document.getElementById('scrollDownHint');
+    if (!hint) return;
+    const cards = document.querySelectorAll('.task-card');
+    let anyBelow = false;
+    const vh = window.innerHeight;
+    cards.forEach(card => {
+        if (!taskCardIsOverdueInDom(card)) return;
+        const rect = card.getBoundingClientRect();
+        if (rect.top > vh - 40) anyBelow = true;
+    });
+    hint.classList.toggle('show', anyBelow);
+}
+
+function scrollToNextOverdue() {
+    const cards = document.querySelectorAll('.task-card');
+    const vh = window.innerHeight;
+    let target = null;
+    for (const card of cards) {
+        if (!taskCardIsOverdueInDom(card)) continue;
+        const rect = card.getBoundingClientRect();
+        if (rect.top > vh - 40) { target = card; break; }
+    }
+    if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.classList.add('active');
+        activeTaskId = parseInt(target.dataset.taskId);
+    }
+}
+
+window.addEventListener('scroll', updateScrollDownHint, { passive: true });
+window.addEventListener('resize', updateScrollDownHint);
 
 /* ============================================================
    Портал палитры
@@ -1271,7 +1388,7 @@ function openPalettePortal(ev, taskId) {
 }
 
 /* ============================================================
-   СТОПУДОВЫЙ ФИКС КОЛЕСА: прозрачный щит поверх поля
+   СТОПУДОВЫЙ ФИКС КОЛЕСА: щит + pointer-events:none на input
    ============================================================ */
 function stepDatetime(inp, deltaMin, shiftHour) {
     const step = shiftHour ? 60 : 1;
@@ -1289,23 +1406,17 @@ function stepDatetime(inp, deltaMin, shiftHour) {
 }
 
 function openPicker(inp) {
-    try {
-        inp.focus({ preventScroll: true });
-    } catch (e) { inp.focus(); }
+    try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); }
     if (typeof inp.showPicker === 'function') {
         try { inp.showPicker(); } catch (e) {}
     }
 }
 
-/* Оборачиваем input в .dt-wrap и добавляем .dt-wheel-shield.
-   Колесо идёт на щит (не на input) → нативное поведение не срабатывает.
-   Клик по щиту → фокус + открытие пикера. */
 function installWheelShield(inp) {
     if (!inp || inp.dataset.shieldInstalled === '1') return;
     inp.dataset.shieldInstalled = '1';
     inp.step = 60;
 
-    // обёртка
     let wrap = inp.parentElement;
     if (!wrap || !wrap.classList.contains('dt-wrap')) {
         wrap = document.createElement('span');
@@ -1313,10 +1424,8 @@ function installWheelShield(inp) {
         inp.parentNode.insertBefore(wrap, inp);
         wrap.appendChild(inp);
     }
-    // сохраняем inline-стили ширины/размера input
     if (!inp.style.width) inp.style.width = '100%';
 
-    // щит
     if (!wrap.querySelector('.dt-wheel-shield')) {
         const shield = document.createElement('span');
         shield.className = 'dt-wheel-shield';
@@ -1331,7 +1440,6 @@ function installWheelShield(inp) {
         }, { passive: false });
 
         shield.addEventListener('mousedown', (e) => {
-            // не даём событию уйти к input, но открываем пикер
             e.preventDefault();
             openPicker(inp);
         });
@@ -1340,17 +1448,6 @@ function installWheelShield(inp) {
             e.stopPropagation();
             openPicker(inp);
         });
-    }
-
-    // страховка: глушим wheel и на самом input (если щит по каким-то причинам не сработал)
-    if (inp.dataset.wheelBound !== '1') {
-        inp.dataset.wheelBound = '1';
-        inp.addEventListener('wheel', (e) => {
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            const delta = e.deltaY < 0 ? 1 : -1;
-            stepDatetime(inp, delta, e.shiftKey);
-        }, { passive: false, capture: true });
     }
 }
 
@@ -1393,6 +1490,7 @@ function updateCardOverdueState(taskId) {
     card.classList.toggle('has-overdue-comment', hasOverdue);
     const isOverdue = task.deadline && new Date(task.deadline) < new Date();
     card.classList.toggle('overdue', !!isOverdue);
+    updateScrollDownHint();
 }
 
 function updateCommentDom(taskId, commentId) {
@@ -1417,7 +1515,6 @@ function updateCommentDom(taskId, commentId) {
         }
     }
 
-    // пересобираем meta-row (время + бейдж)
     let metaRow = el.querySelector('.comment-meta-row');
     if (metaRow) metaRow.remove();
 
@@ -1444,7 +1541,6 @@ function updateCommentDom(taskId, commentId) {
         html += `</div>`;
         const tmp = document.createElement('div');
         tmp.innerHTML = html;
-        // вставляем перед <audio>, если есть, иначе в конец
         const audioEl = content.querySelector('audio');
         if (audioEl) content.insertBefore(tmp.firstElementChild, audioEl);
         else content.appendChild(tmp.firstElementChild);
@@ -1738,7 +1834,12 @@ function updateTaskDeadlineInline(id, val) {
     renderCalendar();
 
     apiWrite(id, 'PUT', { id: task.id, deadline: formatted })
-        .then(() => { if (pendingWrites === 0) sortAndRenderTasks(); })
+        .then(() => {
+            if (pendingWrites === 0) {
+                // сортируем только если задача НЕ развёрнута
+                if (activeTaskId !== id) sortAndRenderTasks();
+            }
+        })
         .catch(err => console.error(err));
 }
 
