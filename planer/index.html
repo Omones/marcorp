@@ -463,23 +463,98 @@
             50%      { transform: translateY(6px); box-shadow: 0 6px 22px rgba(185,15,45,.9); }
         }
 
-        @media (max-width: 900px) {
-            .app-layout { flex-direction: column; }
-            .sidebar {
-                position: static;
-                width: 100%;
-                flex: none;
-                max-height: none;
-                overflow: visible;
-                padding-right: 0;
-            }
-            .main-content { width: 100%; }
+        /* ===== КАСТОМНЫЙ ПИКЕР ===== */
+        .cp-overlay {
+            position: fixed; inset: 0; z-index: 9999999;
+            display: flex; align-items: center; justify-content: center;
         }
-        @media (max-width: 480px) {
-            body { padding: 10px; }
-            .toolbar { flex-direction: column; align-items: stretch; }
-            .toolbar-right { justify-content: space-between; }
-            .editable-title { min-width: 100px; max-width: 100%; }
+        .cp-container {
+            background: #1e1f25;
+            border: 1px solid #3e424c;
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+            display: flex;
+            flex-direction: column;
+            padding: 10px;
+            user-select: none;
+            color: var(--text);
+            font-family: inherit;
+        }
+        /* Верхняя панель (как в оригинале) */
+        .cp-topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            font-size: 13px;
+            font-weight: bold;
+        }
+        .cp-arrows {
+            display: flex; gap: 10px;
+        }
+        .cp-arrow {
+            cursor: pointer; padding: 2px 6px; border-radius: 4px;
+        }
+        .cp-arrow:hover { background: rgba(255,255,255,0.1); }
+        
+        .cp-main {
+            display: flex;
+            gap: 10px;
+        }
+        /* Календарь */
+        .cp-calendar {
+            width: 210px;
+        }
+        .cp-cal-header {
+            display: grid; grid-template-columns: repeat(7, 1fr);
+            text-align: center; font-size: 11px; color: var(--text-secondary);
+            margin-bottom: 5px;
+        }
+        .cp-cal-grid {
+            display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px;
+        }
+        .cp-cal-day {
+            height: 28px; display: flex; align-items: center; justify-content: center;
+            font-size: 12px; border-radius: 4px; cursor: pointer; color: var(--text-secondary);
+        }
+        .cp-cal-day:hover { background: rgba(255,255,255,0.1); }
+        .cp-cal-day.other { opacity: 0.3; }
+        .cp-cal-day.today { border: 1px solid var(--text); color: var(--text); font-weight: bold; }
+        .cp-cal-day.selected { background: #0f6cb9; color: #fff; font-weight: bold; }
+
+        /* Время */
+        .cp-time-col {
+            display: flex; flex-direction: column; width: 60px;
+            height: 210px; /* 6 * 35 */
+            overflow-y: scroll;
+            scrollbar-width: none; /* Firefox */
+            -ms-overflow-style: none;  /* IE and Edge */
+            scroll-snap-type: y mandatory;
+            border-left: 1px solid #2a2b30;
+            border-right: 1px solid #2a2b30;
+        }
+        .cp-time-col::-webkit-scrollbar { display: none; }
+        .cp-time-item {
+            height: 35px; flex-shrink: 0;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 14px; cursor: pointer; color: var(--text-secondary);
+            scroll-snap-align: center;
+        }
+        .cp-time-item:hover { background: rgba(255,255,255,0.05); }
+        .cp-time-item.selected { color: var(--text); font-weight: bold; font-size: 16px; }
+        
+        .cp-footer {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-top: 10px; padding-top: 10px; border-top: 1px solid #2a2b30;
+            font-size: 13px;
+        }
+        .cp-btn-text {
+            background: none; border: none; color: #0f6cb9; cursor: pointer;
+            font-size: 13px; font-weight: bold; padding: 4px 8px;
+        }
+        .cp-btn-text:hover { text-decoration: underline; }
+        .cp-selected-preview {
+            font-size: 14px; font-weight: bold;
         }
     </style>
 </head>
@@ -520,7 +595,10 @@
             <div class="form-group">
                 <div id="title" class="rich-input" contenteditable="true" placeholder="Название задачи"></div>
                 <div id="desc" class="rich-input" contenteditable="true" placeholder="Краткое описание" style="min-height: 60px;"></div>
-                <input type="datetime-local" id="deadline">
+                <!-- Триггер для вызова кастомного пикера -->
+                <input type="text" readonly class="native-dt-replacement" data-target-id="deadline" value="" onclick="openCustomPicker(this, 'deadline')" placeholder="Выберите дату и время" style="cursor: pointer; width: 100%;">
+                <input type="hidden" id="deadline">
+                
                 <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: -4px;">Цвет карточки:</div>
                 <div class="palette-container" id="sidebarPalette"></div>
                 <input type="hidden" id="taskColor" value="">
@@ -1178,6 +1256,7 @@ function renderTasks() {
         };
 
         const localDeadline = task.deadline ? task.deadline.replace(' ', 'T').substring(0, 16) : '';
+        const displayDeadline = localDeadline ? localDeadline.replace('T', ' ') : '';
 
         let commentsHtml = '';
         if (task.comments && task.comments.length > 0) {
@@ -1198,7 +1277,10 @@ function renderTasks() {
                 </div>
                 <div class="task-meta-right">
                     ${paletteBtnHtml}
-                    <input type="datetime-local" value="${localDeadline}" onchange="updateTaskDeadlineInline(${task.id}, this.value)" style="padding:3px 6px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:3px; ${isOverdue ? 'color: #ff4a6b; border-color: var(--overdue-border);' : ''}">
+                    <!-- Триггер для карточки -->
+                    <input type="text" readonly class="native-dt-replacement" value="${displayDeadline}" onclick="event.stopPropagation();openCustomPicker(this, 'dt-${task.id}')" style="padding:3px 6px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:3px; cursor:pointer; width:110px; text-align:center; ${isOverdue ? 'color: #ff4a6b; border-color: var(--overdue-border);' : ''}">
+                    <input type="hidden" id="dt-${task.id}" value="${localDeadline}" onchange="updateTaskDeadlineInline(${task.id}, this.value)">
+                    
                     <button class="btn-action btn-del" onclick="event.stopPropagation();deleteTask(${task.id})">✕</button>
                 </div>
             </div>
@@ -1208,7 +1290,9 @@ function renderTasks() {
                     <div class="comment-input-wrap">
                         <div class="comment-input" contenteditable="true" id="c-input-${task.id}" onkeydown="handleCommentKey(event, ${task.id})" placeholder="Комментарий..."></div>
                         <div class="comment-deadline-row" id="c-dl-row-${task.id}">
-                            <input type="datetime-local" id="c-dl-${task.id}" class="comment-new-dt">
+                            <!-- Триггер для нового комментария -->
+                            <input type="text" readonly class="native-dt-replacement" id="c-dl-text-${task.id}" value="" onclick="event.stopPropagation();openCustomPicker(this, 'c-dl-${task.id}')" style="padding:4px 8px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:4px; cursor:pointer; width:120px;">
+                            <input type="hidden" id="c-dl-${task.id}">
                         </div>
                     </div>
                     <button class="btn-clock" id="clock-btn-${task.id}" title="Напоминание к комментарию" onclick="event.stopPropagation();toggleCommentDeadlineInput(${task.id})">⏰</button>
@@ -1237,40 +1321,274 @@ function renderTasks() {
 }
 
 /* ============================================================
-   СТОПУДОВЫЙ ГЛОБАЛЬНЫЙ ПЕРЕХВАТ КОЛЕСА МЫШИ
+   КАСТОМНЫЙ ПИКЕР ДАТЫ И ВРЕМЕНИ (ID как в оригинале)
    ============================================================ */
-function stepDatetime(inp, deltaMin, shiftHour) {
-    const step = shiftHour ? 60 : 1;
-    if (!inp.value) {
-        const now = new Date();
-        const pad = n => String(n).padStart(2, '0');
-        inp.value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-    }
-    const cur = new Date(inp.value);
-    if (isNaN(cur.getTime())) return;
-    cur.setMinutes(cur.getMinutes() + deltaMin * step);
-    const pad = n => String(n).padStart(2, '0');
-    inp.value = `${cur.getFullYear()}-${pad(cur.getMonth()+1)}-${pad(cur.getDate())}T${pad(cur.getHours())}:${pad(cur.getMinutes())}`;
-    inp.dispatchEvent(new Event('change', { bubbles: true }));
-}
+let cpState = null; // Текущее состояние пикера
+let activeTriggerInput = null;
 
-// Глобальный перехватчик прокрутки для полей datetime-local
-window.addEventListener('wheel', (e) => {
-    // Получаем путь события. Это критически важно для работы с Shadow DOM (сегменты пикера)
-    const path = e.composedPath ? e.composedPath() : [];
+function closeCustomPicker(save = false) {
+    if (!cpState) return;
+    const overlay = document.getElementById('cp-overlay');
+    if (overlay) overlay.remove();
     
-    for (const el of path) {
-        if (el && el.tagName === 'INPUT' && el.type === 'datetime-local') {
-            // Нашли поле. Блокируем стандартное поведение браузера.
-            e.preventDefault();
-            e.stopImmediatePropagation();
+    const hiddenInput = cpState.hiddenInput;
+    const triggerInput = activeTriggerInput;
 
-            const dir = e.deltaY < 0 ? 1 : -1;
-            stepDatetime(el, dir, e.shiftKey);
-            return;
+    if (save) {
+        // Собираем дату
+        const y = cpState.viewYear;
+        const m = String(cpState.viewMonth + 1).padStart(2, '0');
+        const d = String(cpState.selectedDay).padStart(2, '0');
+        const h = String(cpState.selectedHour).padStart(2, '0');
+        const min = String(cpState.selectedMinute).padStart(2, '0');
+        
+        const strVal = `${y}-${m}-${d}T${h}:${min}`;
+        
+        if (hiddenInput) {
+            hiddenInput.value = strVal;
+            hiddenInput.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if (triggerInput) {
+            triggerInput.value = `${d}.${m}.${y} ${h}:${min}`;
         }
     }
-}, { capture: true, passive: false });
+    
+    // Если это был временный пикер для комментария, удаляем скрытый инпут
+    if (cpState.isTemp) {
+        if (hiddenInput && hiddenInput.parentElement) hiddenInput.remove();
+        if (triggerInput && triggerInput.parentElement) triggerInput.remove();
+    }
+
+    cpState = null;
+    activeTriggerInput = null;
+}
+
+function openCustomPicker(triggerInput, hiddenInputId) {
+    if (cpState) closeCustomPicker();
+
+    const hiddenInput = document.getElementById(hiddenInputId);
+    if (!hiddenInput) return;
+
+    activeTriggerInput = triggerInput;
+
+    let baseDate = new Date();
+    if (hiddenInput.value) {
+        const d = new Date(hiddenInput.value);
+        if (!isNaN(d.getTime())) baseDate = d;
+    }
+
+    cpState = {
+        hiddenInput: hiddenInput,
+        viewYear: baseDate.getFullYear(),
+        viewMonth: baseDate.getMonth(),
+        selectedDay: baseDate.getDate(),
+        selectedHour: baseDate.getHours(),
+        selectedMinute: baseDate.getMinutes(),
+        isTemp: false
+    };
+
+    renderCustomPicker();
+}
+
+function renderCustomPicker() {
+    let overlay = document.getElementById('cp-overlay');
+    if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'cp-overlay';
+        overlay.className = 'cp-overlay';
+        // Закрытие по клику вне окна
+        overlay.addEventListener('mousedown', (e) => {
+            if (e.target === overlay) closeCustomPicker(false);
+        });
+        document.body.appendChild(overlay);
+    }
+    overlay.innerHTML = ''; // Очищаем перед перерисовкой
+
+    const container = document.createElement('div');
+    container.className = 'cp-container';
+    overlay.appendChild(container);
+
+    const months = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+    
+    // Шапка
+    const topbar = document.createElement('div');
+    topbar.className = 'cp-topbar';
+    topbar.innerHTML = `
+        <div>${months[cpState.viewMonth]} ${cpState.viewYear}</div>
+        <div class="cp-arrows">
+            <span class="cp-arrow" onclick="event.stopPropagation();cpState.viewMonth--;if(cpState.viewMonth<0){cpState.viewMonth=11;cpState.viewYear--;}renderCustomPicker();">▲</span>
+            <span class="cp-arrow" onclick="event.stopPropagation();cpState.viewMonth++;if(cpState.viewMonth>11){cpState.viewMonth=0;cpState.viewYear++;}renderCustomPicker();">▼</span>
+        </div>
+    `;
+    container.appendChild(topbar);
+
+    // Основной блок
+    const main = document.createElement('div');
+    main.className = 'cp-main';
+    container.appendChild(main);
+
+    // КАЛЕНДАРЬ
+    const cal = document.createElement('div');
+    cal.className = 'cp-calendar';
+    cal.innerHTML = `<div class="cp-cal-header"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>`;
+    
+    const grid = document.createElement('div');
+    grid.className = 'cp-cal-grid';
+    
+    const firstDay = new Date(cpState.viewYear, cpState.viewMonth, 1);
+    const startDay = (firstDay.getDay() + 6) % 7;
+    const daysInMonth = new Date(cpState.viewYear, cpState.viewMonth + 1, 0).getDate();
+    const today = new Date();
+    
+    for (let i = 0; i < startDay; i++) {
+        grid.innerHTML += `<div class="cp-cal-day other"></div>`;
+    }
+    for (let i = 1; i <= daysInMonth; i++) {
+        const isToday = (i === today.getDate() && cpState.viewMonth === today.getMonth() && cpState.viewYear === today.getFullYear());
+        const isSel = (i === cpState.selectedDay);
+        const cls = `cp-cal-day ${isToday?'today':''} ${isSel?'selected':''}`;
+        grid.innerHTML += `<div class="${cls}" onclick="event.stopPropagation();cpState.selectedDay=${i};renderCustomPicker();">${i}</div>`;
+    }
+    cal.appendChild(grid);
+    main.appendChild(cal);
+
+    // ЧАСЫ
+    const hCol = document.createElement('div');
+    hCol.className = 'cp-time-col';
+    hCol.id = 'cp-h-col';
+    for (let i = 0; i < 24; i++) {
+        const sel = i === cpState.selectedHour ? 'selected' : '';
+        hCol.innerHTML += `<div class="cp-time-item ${sel}" data-val="${i}">${String(i).padStart(2, '0')}</div>`;
+    }
+    main.appendChild(hCol);
+
+    // МИНУТЫ
+    const mCol = document.createElement('div');
+    mCol.className = 'cp-time-col';
+    mCol.id = 'cp-m-col';
+    for (let i = 0; i < 60; i++) {
+        const sel = i === cpState.selectedMinute ? 'selected' : '';
+        mCol.innerHTML += `<div class="cp-time-item ${sel}" data-val="${i}">${String(i).padStart(2, '0')}</div>`;
+    }
+    main.appendChild(mCol);
+
+    // ПОДВАЛ
+    const footer = document.createElement('div');
+    footer.className = 'cp-footer';
+    footer.innerHTML = `
+        <button class="cp-btn-text" onclick="event.stopPropagation();closeCustomPicker(false);">Отмена</button>
+        <span class="cp-selected-preview">${String(cpState.selectedHour).padStart(2,'0')}:${String(cpState.selectedMinute).padStart(2,'0')}</span>
+        <button class="cp-btn-text" onclick="event.stopPropagation();closeCustomPicker(true);">Готово</button>
+    `;
+    container.appendChild(footer);
+
+    // Прокрутка к выбранным значениям
+    setTimeout(() => {
+        const elH = hCol.querySelector(`.cp-time-item[data-val="${cpState.selectedHour}"]`);
+        const elM = mCol.querySelector(`.cp-time-item[data-val="${cpState.selectedMinute}"]`);
+        // Сдвигаем так, чтобы элемент был по центру (210 / 2 - 35 / 2 = 87.5)
+        if (elH) hCol.scrollTop = elH.offsetTop - 87.5;
+        if (elM) mCol.scrollTop = elM.offsetTop - 87.5;
+
+        // Обработчики колесика
+        const handleWheel = (e, col, isHour) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const dir = e.deltaY < 0 ? -1 : 1;
+            let val = isHour ? cpState.selectedHour : cpState.selectedMinute;
+            val += dir;
+            if (isHour) { if (val < 0) val = 23; if (val > 23) val = 0; }
+            else { if (val < 0) val = 59; if (val > 59) val = 0; }
+            
+            if (isHour) cpState.selectedHour = val;
+            else cpState.selectedMinute = val;
+
+            // Обновляем выделение без полной перерисовки
+            col.querySelectorAll('.cp-time-item').forEach(el => {
+                const v = parseInt(el.dataset.val);
+                el.classList.toggle('selected', v === val);
+            });
+            footer.querySelector('.cp-selected-preview').textContent = `${String(cpState.selectedHour).padStart(2,'0')}:${String(cpState.selectedMinute).padStart(2,'0')}`;
+            
+            // Скроллим к элементу
+            const targetEl = col.querySelector(`.cp-time-item[data-val="${val}"]`);
+            if (targetEl) col.scrollTop = targetEl.offsetTop - 87.5;
+        };
+
+        hCol.addEventListener('wheel', (e) => handleWheel(e, hCol, true), { passive: false });
+        mCol.addEventListener('wheel', (e) => handleWheel(e, mCol, false), { passive: false });
+        
+        // Клик по элементу
+        hCol.addEventListener('click', (e) => {
+            const item = e.target.closest('.cp-time-item');
+            if (item) {
+                const val = parseInt(item.dataset.val);
+                cpState.selectedHour = val;
+                hCol.querySelectorAll('.cp-time-item').forEach(el => el.classList.toggle('selected', parseInt(el.dataset.val) === val));
+                footer.querySelector('.cp-selected-preview').textContent = `${String(cpState.selectedHour).padStart(2,'0')}:${String(cpState.selectedMinute).padStart(2,'0')}`;
+                hCol.scrollTop = item.offsetTop - 87.5;
+            }
+        });
+        mCol.addEventListener('click', (e) => {
+            const item = e.target.closest('.cp-time-item');
+            if (item) {
+                const val = parseInt(item.dataset.val);
+                cpState.selectedMinute = val;
+                mCol.querySelectorAll('.cp-time-item').forEach(el => el.classList.toggle('selected', parseInt(el.dataset.val) === val));
+                footer.querySelector('.cp-selected-preview').textContent = `${String(cpState.selectedHour).padStart(2,'0')}:${String(cpState.selectedMinute).padStart(2,'0')}`;
+                mCol.scrollTop = item.offsetTop - 87.5;
+            }
+        });
+    }, 0);
+}
+
+function startEditCommentDeadline(taskId, commentId, badgeEl) {
+    document.querySelectorAll('.comment-deadline-input').forEach(inp => {
+        if (inp.dataset.temp === '1') inp.remove();
+    });
+    const task = currentTasks.find(t => t.id === taskId);
+    const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
+    if (!c) return;
+
+    // Создаём временный триггер и скрытое поле, чтобы переиспользовать openCustomPicker
+    const tempId = `temp-dl-${Date.now()}`;
+    const hiddenInput = document.createElement('input');
+    hiddenInput.type = 'hidden';
+    hiddenInput.id = tempId;
+    hiddenInput.value = c.deadline ? toLocalInputValue(c.deadline) : '';
+    document.body.appendChild(hiddenInput);
+
+    const trigger = document.createElement('div');
+    trigger.className = 'native-dt-replacement';
+    trigger.style.position = 'absolute';
+    trigger.style.opacity = '0';
+    trigger.style.pointerEvents = 'none';
+    const rect = badgeEl.getBoundingClientRect();
+    trigger.style.left = rect.left + 'px';
+    trigger.style.top = rect.top + 'px';
+    trigger.style.width = rect.width + 'px';
+    trigger.style.height = rect.height + 'px';
+    document.body.appendChild(trigger);
+
+    // Слушаем изменение
+    hiddenInput.addEventListener('change', () => {
+        const newVal = hiddenInput.value;
+        const newDeadline = newVal ? (newVal.length === 16 ? newVal + ':00' : newVal) : null;
+        c.deadline = newDeadline;
+        updateCommentDom(taskId, commentId);
+        apiWrite(taskId, 'PUT', {
+            id: taskId,
+            comment_action: 'set_deadline',
+            comment_id: commentId,
+            comment_deadline: newDeadline
+        });
+        hiddenInput.remove();
+        trigger.remove();
+    }, { once: true });
+
+    openCustomPicker(trigger, tempId);
+    cpState.isTemp = true; // помечаем, что это временный
+}
 
 /* ============================================================
    Портал палитры
@@ -1488,62 +1806,6 @@ function toggleCommentDeadlineInput(taskId) {
     btn.classList.toggle('active', isOpen);
 }
 
-function startEditCommentDeadline(taskId, commentId, badgeEl) {
-    document.querySelectorAll('.comment-deadline-input').forEach(inp => {
-        if (inp.dataset.temp === '1') inp.remove();
-    });
-    const task = currentTasks.find(t => t.id === taskId);
-    const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
-    if (!c) return;
-
-    const input = document.createElement('input');
-    input.type = 'datetime-local';
-    input.className = 'comment-deadline-input';
-    input.dataset.temp = '1';
-    input.step = 60;
-    input.value = toLocalInputValue(c.deadline);
-
-    const prevDisplay = badgeEl.style.display;
-    badgeEl.style.display = 'none';
-
-    input.onclick = (e) => e.stopPropagation();
-    input.onkeydown = (e) => {
-        e.stopPropagation();
-        if (e.key === 'Enter') apply();
-        else if (e.key === 'Escape') cancel();
-    };
-    input.onblur = () => setTimeout(() => { if (input.dataset.temp === '1') apply(); }, 120);
-
-    function apply() {
-        if (input.dataset.temp !== '1') return;
-        const val = input.value;
-        const newDeadline = val ? (val.length === 16 ? val + ':00' : val) : null;
-        input.remove();
-        badgeEl.style.display = prevDisplay;
-
-        const taskObj = currentTasks.find(t => t.id === taskId);
-        const commentObj = taskObj && taskObj.comments ? taskObj.comments.find(x => String(x.id) === String(commentId)) : null;
-        if (!commentObj) return;
-        commentObj.deadline = newDeadline;
-        updateCommentDom(taskId, commentId);
-        apiWrite(taskId, 'PUT', {
-            id: taskId,
-            comment_action: 'set_deadline',
-            comment_id: commentId,
-            comment_deadline: newDeadline
-        });
-    }
-    function cancel() {
-        if (input.dataset.temp !== '1') return;
-        input.remove();
-        badgeEl.style.display = prevDisplay;
-    }
-
-    badgeEl.parentElement.appendChild(input);
-    input.focus();
-    if (input.showPicker) { try { input.showPicker(); } catch (e) {} }
-}
-
 function clearCommentDeadline(taskId, commentId) {
     const task = currentTasks.find(t => t.id === taskId);
     const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
@@ -1593,6 +1855,7 @@ function addTask() {
         status: initialStatus
     };
     t.innerHTML = ''; d.innerHTML = ''; dl.value = '';
+    document.querySelector('.create-panel .native-dt-replacement').value = '';
     initSidebarPalette();
 
     apiCall('POST', payload).then(res => {
@@ -1622,6 +1885,8 @@ function addComment(taskId) {
     if (dlInput && dlInput.value) {
         commentDeadline = dlInput.value.length === 16 ? dlInput.value + ':00' : dlInput.value;
         dlInput.value = '';
+        const textInput = document.getElementById(`c-dl-text-${taskId}`);
+        if (textInput) textInput.value = '';
         const row = document.getElementById(`c-dl-row-${taskId}`);
         const btn = document.getElementById(`clock-btn-${taskId}`);
         if (row) row.classList.remove('show');
@@ -1693,7 +1958,7 @@ function updateTaskDeadlineInline(id, val) {
     const card = cardEl(id);
     if (card) {
         const isOverdue = formatted && new Date(formatted) < new Date();
-        const dateInput = card.querySelector('input[type="datetime-local"]');
+        const dateInput = card.querySelector('.native-dt-replacement');
         if (isOverdue) {
             card.classList.add('overdue');
             card.style.borderColor = 'var(--overdue-border)';
@@ -1882,6 +2147,8 @@ function addAudioComment(taskId, base64) {
     if (dlInput && dlInput.value) {
         commentDeadline = dlInput.value.length === 16 ? dlInput.value + ':00' : dlInput.value;
         dlInput.value = '';
+        const textInput = document.getElementById(`c-dl-text-${taskId}`);
+        if (textInput) textInput.value = '';
         const row = document.getElementById(`c-dl-row-${taskId}`);
         const btn = document.getElementById(`clock-btn-${taskId}`);
         if (row) row.classList.remove('show');
