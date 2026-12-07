@@ -157,32 +157,13 @@
         }
         .palette-cell:hover, .palette-cell.selected { transform: scale(1.05); border-color: var(--text); }
 
-        input[type="datetime-local"], select {
+        /* Стили для полей даты/времени */
+        input[type="datetime-local"], input[type="date"], select {
             background: #131417; color: var(--text); padding: 8px 12px;
             border: 1px solid var(--border); border-radius: 4px; font-size: 13px; outline: none;
             max-width: 100%;
         }
         input[type="datetime-local"] { step: 60; }
-
-        /* Обёртка + прозрачный щит: колесо не достаёт до сегментов */
-        .dt-wrap {
-            position: relative;
-            display: inline-block;
-            max-width: 100%;
-            vertical-align: middle;
-        }
-        .dt-wrap > input[type="datetime-local"] {
-            display: block;
-            pointer-events: none;   /* мышь не взаимодействует с сегментами */
-            width: 100%;
-        }
-        .dt-wheel-shield {
-            position: absolute;
-            inset: 0;
-            z-index: 5;
-            cursor: text;
-            background: transparent;
-        }
 
         button {
             background: var(--primary); color: white; border: none; padding: 10px;
@@ -396,12 +377,6 @@
         }
         .comment-deadline-clear:hover { color: var(--primary); background: rgba(185,15,45,.15); }
         .task-card.light-bg .comment-deadline-clear { color: #7a0a1e; }
-        .comment-deadline-input {
-            display: inline-block; padding: 2px 6px; font-size: 11px;
-            background: #131417; color: var(--text); border: 1px solid var(--primary);
-            border-radius: 3px; outline: none;
-            max-width: 200px;
-        }
 
         .btn-comment-del { background: none; color: var(--text-secondary); border: none; padding: 0 2px; font-size: 11px; cursor: pointer; }
         .btn-comment-del:hover { color: var(--primary); }
@@ -413,12 +388,7 @@
 
         .comment-deadline-row { display: none; gap: 6px; align-items: center; }
         .comment-deadline-row.show { display: flex; }
-        .comment-deadline-row input[type="datetime-local"] {
-            padding: 4px 8px; font-size: 11px; background: #131417;
-            color: var(--text); border: 1px solid var(--border); border-radius: 4px;
-            outline: none;
-        }
-
+        
         .btn-mic, .btn-rec, .btn-clock {
             background: #2a2b30; color: var(--text); border: 1px solid var(--border);
             padding: 6px 10px; border-radius: 4px; font-size: 14px; cursor: pointer;
@@ -467,7 +437,6 @@
         }
         @keyframes spin { to { transform: rotate(360deg); } }
 
-        /* стрелка вниз — есть просроченные ниже экрана */
         .scroll-down-hint {
             position: fixed;
             right: 22px;
@@ -492,6 +461,84 @@
         @keyframes scrollHintPulse {
             0%, 100% { transform: translateY(0); box-shadow: 0 4px 16px rgba(185,15,45,.6); }
             50%      { transform: translateY(6px); box-shadow: 0 6px 22px rgba(185,15,45,.9); }
+        }
+
+        /* ===== КАСТОМНЫЙ ПИКЕР ВРЕМЕНИ ===== */
+        .custom-time-picker {
+            position: fixed;
+            z-index: 2147483001;
+            background: #1e1f25;
+            border: 1px solid #3e424c;
+            border-radius: 8px;
+            padding: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            width: 220px;
+            user-select: none;
+        }
+        .tp-header {
+            font-size: 12px;
+            color: var(--text-secondary);
+            text-align: center;
+            font-weight: 600;
+        }
+        .tp-wheels {
+            display: flex;
+            gap: 10px;
+            height: 140px;
+        }
+        .tp-wheel {
+            flex: 1;
+            overflow-y: auto;
+            scrollbar-width: none;
+            position: relative;
+            scroll-behavior: auto; /* Отключаем плавный скролл, чтобы колесо мыши давало точный шаг */
+            mask-image: linear-gradient(to bottom, transparent, black 20%, black 80%, transparent);
+            -webkit-mask-image: linear-gradient(to bottom, transparent, black 20%, black 80%, transparent);
+        }
+        .tp-wheel::-webkit-scrollbar { display: none; }
+        .tp-wheel-inner {
+            display: flex;
+            flex-direction: column;
+        }
+        .tp-wheel-pad {
+            height: 58px; /* (140 - 24) / 2 — чтобы первое значение было по центру */
+            flex-shrink: 0;
+        }
+        .tp-item {
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            color: var(--text-secondary);
+            cursor: pointer;
+            border-radius: 4px;
+            flex-shrink: 0;
+            transition: background 0.1s, color 0.1s;
+        }
+        .tp-item:hover {
+            background: rgba(255,255,255,0.1);
+        }
+        .tp-item.active {
+            color: var(--text);
+            font-weight: bold;
+            font-size: 15px;
+            background: rgba(185,15,45,0.3);
+        }
+        .tp-actions {
+            display: flex;
+            gap: 8px;
+        }
+        .tp-actions button {
+            flex: 1;
+            padding: 6px 0;
+            font-size: 12px;
+        }
+        .tp-actions button.btn-cancel {
+            background: #2a2b30; color: var(--text); border: 1px solid var(--border);
         }
 
         @media (max-width: 900px) {
@@ -615,8 +662,7 @@ let activeSyncCount = 0;
 const pendingTasks = new Map();
 let pendingWrites = 0;
 
-/* Очередь записей по taskId: гарантирует, что PUT по одной задаче идут строго по порядку */
-const taskWriteQueues = new Map(); // taskId -> Promise
+const taskWriteQueues = new Map();
 
 function markPending(taskId) {
     const k = String(taskId);
@@ -666,7 +712,6 @@ async function apiCall(method, payload = {}) {
     }
 }
 
-/* apiWrite: последовательная запись по задаче */
 function apiWrite(taskId, method, payload = {}) {
     const k = String(taskId);
     const prev = taskWriteQueues.get(k) || Promise.resolve();
@@ -1003,7 +1048,6 @@ async function loadTasks() {
     } catch (e) { console.error(e); }
 }
 
-/* Дедлайн задачи для сортировки: минимум из task.deadline и всех comment.deadline */
 function getTaskSortDeadline(task) {
     let min = null;
     if (task.deadline) {
@@ -1024,7 +1068,6 @@ function getTaskSortDeadline(task) {
 function sortAndRenderTasks() {
     const sortBy = document.getElementById('sortSelect').value;
 
-    // запомним позицию активной задачи, чтобы не сдвигать её, пока она развёрнута
     const activeIndex = activeTaskId != null
         ? currentTasks.findIndex(t => t.id === activeTaskId)
         : -1;
@@ -1049,7 +1092,6 @@ function sortAndRenderTasks() {
         return 0;
     });
 
-    // Возвращаем активную задачу на её прежнее место
     if (activeIndex >= 0 && activeTaskId != null) {
         const activeTask = currentTasks.find(t => t.id === activeTaskId);
         if (activeTask) {
@@ -1209,7 +1251,6 @@ function renderTasks() {
             if (!wasActive) { card.classList.add('active'); activeTaskId = task.id; }
             else {
                 activeTaskId = null;
-                // при сворачивании — пересортировать
                 sortAndRenderTasks();
             }
         };
@@ -1235,7 +1276,9 @@ function renderTasks() {
                 </div>
                 <div class="task-meta-right">
                     ${paletteBtnHtml}
-                    <input type="datetime-local" value="${localDeadline}" onchange="updateTaskDeadlineInline(${task.id}, this.value)" style="padding:3px 6px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:3px; ${isOverdue ? 'color: #ff4a6b; border-color: var(--overdue-border);' : ''}">
+                    <!-- Тип text вместо datetime-local для карточки -->
+                    <input type="text" readonly class="native-dt-replacement" data-target-id="dt-${task.id}" value="${localDeadline ? localDeadline.replace('T', ' ') : ''}" onclick="event.stopPropagation();openCustomPicker(this, '${task.id}')" style="padding:3px 6px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:3px; cursor:pointer; width:110px; text-align:center; ${isOverdue ? 'color: #ff4a6b; border-color: var(--overdue-border);' : ''}">
+                    <input type="hidden" id="dt-${task.id}" value="${localDeadline}" onchange="updateTaskDeadlineInline(${task.id}, this.value)">
                     <button class="btn-action btn-del" onclick="event.stopPropagation();deleteTask(${task.id})">✕</button>
                 </div>
             </div>
@@ -1245,7 +1288,9 @@ function renderTasks() {
                     <div class="comment-input-wrap">
                         <div class="comment-input" contenteditable="true" id="c-input-${task.id}" onkeydown="handleCommentKey(event, ${task.id})" placeholder="Комментарий..."></div>
                         <div class="comment-deadline-row" id="c-dl-row-${task.id}">
-                            <input type="datetime-local" id="c-dl-${task.id}">
+                            <!-- Скрытое поле для хранения даты -->
+                            <input type="text" readonly class="native-dt-replacement" id="c-dl-text-${task.id}" value="" onclick="event.stopPropagation();openCustomPicker(this, 'c-dl-${task.id}')" style="padding:4px 8px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:4px; cursor:pointer; width:110px;">
+                            <input type="hidden" id="c-dl-${task.id}">
                         </div>
                     </div>
                     <button class="btn-clock" id="clock-btn-${task.id}" title="Напоминание к комментарию" onclick="event.stopPropagation();toggleCommentDeadlineInput(${task.id})">⏰</button>
@@ -1275,44 +1320,220 @@ function renderTasks() {
 }
 
 /* ============================================================
-   Стрелка вниз — есть просроченные ниже экрана
+   Кастомный пикер времени (рулетка по 1 шагу)
    ============================================================ */
-function taskCardIsOverdueInDom(card) {
-    return card.classList.contains('overdue') || card.classList.contains('has-overdue-comment');
+let activeTimePicker = null;
+
+function closeCustomPicker() {
+    if (activeTimePicker && activeTimePicker.parentElement) {
+        activeTimePicker.remove();
+    }
+    activeTimePicker = null;
+    document.removeEventListener('mousedown', onDocMouseDownForTimePicker, true);
+    window.removeEventListener('resize', closeCustomPicker);
+    window.removeEventListener('scroll', closeCustomPicker, true);
 }
 
-function updateScrollDownHint() {
-    const hint = document.getElementById('scrollDownHint');
-    if (!hint) return;
-    const cards = document.querySelectorAll('.task-card');
-    let anyBelow = false;
-    const vh = window.innerHeight;
-    cards.forEach(card => {
-        if (!taskCardIsOverdueInDom(card)) return;
-        const rect = card.getBoundingClientRect();
-        if (rect.top > vh - 40) anyBelow = true;
+function onDocMouseDownForTimePicker(e) {
+    if (!activeTimePicker) return;
+    if (activeTimePicker.contains(e.target)) return;
+    // не закрываем, если кликнули на сам input, который открыл пикер
+    if (e.target.classList && e.target.classList.contains('native-dt-replacement')) return;
+    closeCustomPicker();
+}
+
+function openCustomPicker(triggerInput, hiddenInputId) {
+    if (activeTimePicker && activeTimePicker.dataset.forId === hiddenInputId) {
+        closeCustomPicker();
+        return;
+    }
+    closeCustomPicker();
+
+    const hiddenInput = document.getElementById(hiddenInputId);
+    if (!hiddenInput) return;
+    
+    // Получаем текущее значение или ставим сейчас
+    let baseDate = new Date();
+    if (hiddenInput.value) {
+        const d = new Date(hiddenInput.value);
+        if (!isNaN(d.getTime())) baseDate = d;
+    }
+    
+    const rect = triggerInput.getBoundingClientRect();
+    const picker = document.createElement('div');
+    picker.className = 'custom-time-picker';
+    picker.dataset.forId = hiddenInputId;
+    
+    let top = rect.bottom + 6;
+    let left = rect.left;
+    if (left + 220 > window.innerWidth) left = window.innerWidth - 220 - 10;
+    const estHeight = 200;
+    if (top + estHeight > window.innerHeight) {
+        top = rect.top - estHeight - 6;
+        if (top < 10) top = 10;
+    }
+    picker.style.top = top + 'px';
+    picker.style.left = left + 'px';
+
+    // Строим интерфейс
+    let hStr = String(baseDate.getHours()).padStart(2, '0');
+    let mStr = String(baseDate.getMinutes()).padStart(2, '0');
+    let dStr = `${baseDate.getFullYear()}-${String(baseDate.getMonth()+1).padStart(2,'0')}-${String(baseDate.getDate()).padStart(2,'0')}`;
+
+    picker.innerHTML = `
+        <div class="tp-header">${dStr}</div>
+        <div class="tp-wheels">
+            <div class="tp-wheel" id="tp-wheel-h">
+                <div class="tp-wheel-inner">
+                    <div class="tp-wheel-pad"></div>
+                    ${Array.from({length: 24}, (_, i) => `<div class="tp-item" data-val="${i}">${String(i).padStart(2, '0')}</div>`).join('')}
+                    <div class="tp-wheel-pad"></div>
+                </div>
+            </div>
+            <div class="tp-wheel" id="tp-wheel-m">
+                <div class="tp-wheel-inner">
+                    <div class="tp-wheel-pad"></div>
+                    ${Array.from({length: 60}, (_, i) => `<div class="tp-item" data-val="${i}">${String(i).padStart(2, '0')}</div>`).join('')}
+                    <div class="tp-wheel-pad"></div>
+                </div>
+            </div>
+        </div>
+        <div class="tp-actions">
+            <button class="btn-cancel" onclick="closeCustomPicker()">Отмена</button>
+            <button class="btn-save" id="tp-save">ОК</button>
+        </div>
+    `;
+
+    document.body.appendChild(picker);
+    activeTimePicker = picker;
+
+    const wheelH = picker.querySelector('#tp-wheel-h');
+    const wheelM = picker.querySelector('#tp-wheel-m');
+    
+    const selectHour = (h) => {
+        wheelH.scrollTop = h * 24;
+        updateActive();
+    };
+    const selectMinute = (m) => {
+        wheelM.scrollTop = m * 24;
+        updateActive();
+    };
+
+    const updateActive = () => {
+        const h = Math.round(wheelH.scrollTop / 24);
+        const m = Math.round(wheelM.scrollTop / 24);
+        wheelH.querySelectorAll('.tp-item').forEach((el, i) => el.classList.toggle('active', i === h));
+        wheelM.querySelectorAll('.tp-item').forEach((el, i) => el.classList.toggle('active', i === m));
+    };
+
+    // Первичная установка позиции
+    wheelH.scrollTop = baseDate.getHours() * 24;
+    wheelM.scrollTop = baseDate.getMinutes() * 24;
+
+    // Обработка скролла колесиком мыши (строго по 1 шагу)
+    const handleWheel = (e, wheelEl) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const dir = e.deltaY < 0 ? -1 : 1;
+        wheelEl.scrollTop += dir * 24;
+        updateActive();
+    };
+
+    wheelH.addEventListener('wheel', (e) => handleWheel(e, wheelH), { passive: false });
+    wheelM.addEventListener('wheel', (e) => handleWheel(e, wheelM), { passive: false });
+
+    // Обработка тачпада/скролла (снэппинг)
+    const setupSnap = (wheelEl) => {
+        let timeout;
+        wheelEl.addEventListener('scroll', () => {
+            updateActive();
+            clearTimeout(timeout);
+            timeout = setTimeout(() => {
+                const val = Math.round(wheelEl.scrollTop / 24);
+                wheelEl.scrollTop = val * 24;
+            }, 150);
+        });
+    };
+    setupSnap(wheelH);
+    setupSnap(wheelM);
+
+    // Клик по элементу
+    picker.querySelectorAll('.tp-item').forEach(el => {
+        el.addEventListener('click', (e) => {
+            const val = parseInt(el.dataset.val);
+            const parentWheel = el.closest('.tp-wheel');
+            parentWheel.scrollTop = val * 24;
+            updateActive();
+        });
     });
-    hint.classList.toggle('show', anyBelow);
+
+    // Сохранение
+    picker.querySelector('#tp-save').addEventListener('click', () => {
+        const h = Math.round(wheelH.scrollTop / 24);
+        const m = Math.round(wheelM.scrollTop / 24);
+        
+        // Обновляем скрытый input (сработает onchange)
+        hiddenInput.value = `${dStr}T${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+        hiddenInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+        // Обновляем визуальный триггер
+        triggerInput.value = `${dStr.replace(/-/g, '.')} ${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+
+        closeCustomPicker();
+    });
+
+    setTimeout(() => {
+        document.addEventListener('mousedown', onDocMouseDownForTimePicker, true);
+        window.addEventListener('resize', closeCustomPicker);
+        window.addEventListener('scroll', closeCustomPicker, true);
+    }, 0);
 }
 
-function scrollToNextOverdue() {
-    const cards = document.querySelectorAll('.task-card');
-    const vh = window.innerHeight;
-    let target = null;
-    for (const card of cards) {
-        if (!taskCardIsOverdueInDom(card)) continue;
-        const rect = card.getBoundingClientRect();
-        if (rect.top > vh - 40) { target = card; break; }
-    }
-    if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        target.classList.add('active');
-        activeTaskId = parseInt(target.dataset.taskId);
-    }
-}
+/* Кастомный пикер для комментариев (тоже вызывает general picker, но потом сохраняет через API) */
+function startEditCommentDeadline(taskId, commentId, badgeEl) {
+    // Временно подсовываем скрытый input, чтобы переиспользовать логику
+    const task = currentTasks.find(t => t.id === taskId);
+    const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
+    if (!c) return;
 
-window.addEventListener('scroll', updateScrollDownHint, { passive: true });
-window.addEventListener('resize', updateScrollDownHint);
+    const tempId = `temp-dl-${Date.now()}`;
+    const hiddenInput = document.createElement('input');
+    hiddenInput.type = 'hidden';
+    hiddenInput.id = tempId;
+    hiddenInput.value = c.deadline ? toLocalInputValue(c.deadline) : '';
+    document.body.appendChild(hiddenInput);
+
+    // Создаём временный "триггер", позиционируем его поверх бейджа
+    const trigger = document.createElement('div');
+    trigger.className = 'native-dt-replacement';
+    trigger.style.position = 'absolute';
+    trigger.style.opacity = '0';
+    trigger.style.pointerEvents = 'none';
+    const rect = badgeEl.getBoundingClientRect();
+    trigger.style.left = rect.left + 'px';
+    trigger.style.top = rect.top + 'px';
+    trigger.style.width = rect.width + 'px';
+    trigger.style.height = rect.height + 'px';
+    document.body.appendChild(trigger);
+
+    // Слушаем изменение скрытого input
+    hiddenInput.addEventListener('change', () => {
+        const newVal = hiddenInput.value;
+        const newDeadline = newVal ? (newVal.length === 16 ? newVal + ':00' : newVal) : null;
+        c.deadline = newDeadline;
+        updateCommentDom(taskId, commentId);
+        apiWrite(taskId, 'PUT', {
+            id: taskId,
+            comment_action: 'set_deadline',
+            comment_id: commentId,
+            comment_deadline: newDeadline
+        });
+        hiddenInput.remove();
+        trigger.remove();
+    }, { once: true });
+
+    openCustomPicker(trigger, tempId);
+}
 
 /* ============================================================
    Портал палитры
@@ -1388,73 +1609,10 @@ function openPalettePortal(ev, taskId) {
 }
 
 /* ============================================================
-   СТОПУДОВЫЙ ФИКС КОЛЕСА: щит + pointer-events:none на input
+   Вспомогательные функции для старых пикеров (не используются)
    ============================================================ */
-function stepDatetime(inp, deltaMin, shiftHour) {
-    const step = shiftHour ? 60 : 1;
-    if (!inp.value) {
-        const now = new Date();
-        const pad = n => String(n).padStart(2, '0');
-        inp.value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-    }
-    const cur = new Date(inp.value);
-    if (isNaN(cur.getTime())) return;
-    cur.setMinutes(cur.getMinutes() + deltaMin * step);
-    const pad = n => String(n).padStart(2, '0');
-    inp.value = `${cur.getFullYear()}-${pad(cur.getMonth()+1)}-${pad(cur.getDate())}T${pad(cur.getHours())}:${pad(cur.getMinutes())}`;
-    inp.dispatchEvent(new Event('change', { bubbles: true }));
-}
-
-function openPicker(inp) {
-    try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); }
-    if (typeof inp.showPicker === 'function') {
-        try { inp.showPicker(); } catch (e) {}
-    }
-}
-
-function installWheelShield(inp) {
-    if (!inp || inp.dataset.shieldInstalled === '1') return;
-    inp.dataset.shieldInstalled = '1';
-    inp.step = 60;
-
-    let wrap = inp.parentElement;
-    if (!wrap || !wrap.classList.contains('dt-wrap')) {
-        wrap = document.createElement('span');
-        wrap.className = 'dt-wrap';
-        inp.parentNode.insertBefore(wrap, inp);
-        wrap.appendChild(inp);
-    }
-    if (!inp.style.width) inp.style.width = '100%';
-
-    if (!wrap.querySelector('.dt-wheel-shield')) {
-        const shield = document.createElement('span');
-        shield.className = 'dt-wheel-shield';
-        shield.setAttribute('aria-hidden', 'true');
-        wrap.appendChild(shield);
-
-        shield.addEventListener('wheel', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const delta = e.deltaY < 0 ? 1 : -1;
-            stepDatetime(inp, delta, e.shiftKey);
-        }, { passive: false });
-
-        shield.addEventListener('mousedown', (e) => {
-            e.preventDefault();
-            openPicker(inp);
-        });
-        shield.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            openPicker(inp);
-        });
-    }
-}
-
 function attachWheelStepFix() {
-    document.querySelectorAll('input[type="datetime-local"]').forEach(inp => {
-        installWheelShield(inp);
-    });
+    // Больше не нужен, так как мы используем кастомный пикер
 }
 
 /* ============================================================
@@ -1598,70 +1756,6 @@ function toggleCommentDeadlineInput(taskId) {
     if (!row) return;
     const isOpen = row.classList.toggle('show');
     btn.classList.toggle('active', isOpen);
-    if (isOpen) {
-        const input = document.getElementById(`c-dl-${taskId}`);
-        if (input) {
-            installWheelShield(input);
-            openPicker(input);
-        }
-    }
-}
-
-function startEditCommentDeadline(taskId, commentId, badgeEl) {
-    document.querySelectorAll('.comment-deadline-input').forEach(inp => {
-        if (inp.dataset.temp === '1') inp.remove();
-    });
-    const task = currentTasks.find(t => t.id === taskId);
-    const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
-    if (!c) return;
-
-    const input = document.createElement('input');
-    input.type = 'datetime-local';
-    input.className = 'comment-deadline-input';
-    input.dataset.temp = '1';
-    input.step = 60;
-    input.value = toLocalInputValue(c.deadline);
-
-    const prevDisplay = badgeEl.style.display;
-    badgeEl.style.display = 'none';
-
-    input.onclick = (e) => e.stopPropagation();
-    input.onkeydown = (e) => {
-        e.stopPropagation();
-        if (e.key === 'Enter') apply();
-        else if (e.key === 'Escape') cancel();
-    };
-    input.onblur = () => setTimeout(() => { if (input.dataset.temp === '1') apply(); }, 120);
-
-    function apply() {
-        if (input.dataset.temp !== '1') return;
-        const val = input.value;
-        const newDeadline = val ? (val.length === 16 ? val + ':00' : val) : null;
-        input.remove();
-        badgeEl.style.display = prevDisplay;
-
-        const taskObj = currentTasks.find(t => t.id === taskId);
-        const commentObj = taskObj && taskObj.comments ? taskObj.comments.find(x => String(x.id) === String(commentId)) : null;
-        if (!commentObj) return;
-        commentObj.deadline = newDeadline;
-        updateCommentDom(taskId, commentId);
-        apiWrite(taskId, 'PUT', {
-            id: taskId,
-            comment_action: 'set_deadline',
-            comment_id: commentId,
-            comment_deadline: newDeadline
-        });
-    }
-    function cancel() {
-        if (input.dataset.temp !== '1') return;
-        input.remove();
-        badgeEl.style.display = prevDisplay;
-    }
-
-    badgeEl.parentElement.appendChild(input);
-    installWheelShield(input);
-    input.focus();
-    if (input.showPicker) { try { input.showPicker(); } catch (e) {} }
 }
 
 function clearCommentDeadline(taskId, commentId) {
@@ -1742,6 +1836,8 @@ function addComment(taskId) {
     if (dlInput && dlInput.value) {
         commentDeadline = dlInput.value.length === 16 ? dlInput.value + ':00' : dlInput.value;
         dlInput.value = '';
+        const textInput = document.getElementById(`c-dl-text-${taskId}`);
+        if (textInput) textInput.value = '';
         const row = document.getElementById(`c-dl-row-${taskId}`);
         const btn = document.getElementById(`clock-btn-${taskId}`);
         if (row) row.classList.remove('show');
@@ -1813,7 +1909,7 @@ function updateTaskDeadlineInline(id, val) {
     const card = cardEl(id);
     if (card) {
         const isOverdue = formatted && new Date(formatted) < new Date();
-        const dateInput = card.querySelector('input[type="datetime-local"]');
+        const dateInput = card.querySelector('.native-dt-replacement');
         if (isOverdue) {
             card.classList.add('overdue');
             card.style.borderColor = 'var(--overdue-border)';
@@ -1836,7 +1932,6 @@ function updateTaskDeadlineInline(id, val) {
     apiWrite(id, 'PUT', { id: task.id, deadline: formatted })
         .then(() => {
             if (pendingWrites === 0) {
-                // сортируем только если задача НЕ развёрнута
                 if (activeTaskId !== id) sortAndRenderTasks();
             }
         })
@@ -2003,6 +2098,8 @@ function addAudioComment(taskId, base64) {
     if (dlInput && dlInput.value) {
         commentDeadline = dlInput.value.length === 16 ? dlInput.value + ':00' : dlInput.value;
         dlInput.value = '';
+        const textInput = document.getElementById(`c-dl-text-${taskId}`);
+        if (textInput) textInput.value = '';
         const row = document.getElementById(`c-dl-row-${taskId}`);
         const btn = document.getElementById(`clock-btn-${taskId}`);
         if (row) row.classList.remove('show');
