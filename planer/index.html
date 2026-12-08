@@ -192,7 +192,8 @@
             gap: 6px; width: 100%; box-sizing: border-box; cursor: pointer;
             position: relative;
             color: var(--text);
-            transition: background-color .15s, color .15s;
+            transition: background-color .15s, color .15s, box-shadow .3s;
+            will-change: transform;
         }
         .task-card.light-bg { color: #111; }
         .task-card.light-bg .editable-title,
@@ -480,7 +481,6 @@
             color: var(--text);
             font-family: inherit;
         }
-        /* Верхняя панель (как в оригинале) */
         .cp-topbar {
             display: flex;
             justify-content: space-between;
@@ -501,7 +501,6 @@
             display: flex;
             gap: 10px;
         }
-        /* Календарь */
         .cp-calendar {
             width: 210px;
         }
@@ -522,13 +521,12 @@
         .cp-cal-day.today { border: 1px solid var(--text); color: var(--text); font-weight: bold; }
         .cp-cal-day.selected { background: #0f6cb9; color: #fff; font-weight: bold; }
 
-        /* Время */
         .cp-time-col {
             display: flex; flex-direction: column; width: 60px;
-            height: 210px; /* 6 * 35 */
+            height: 210px;
             overflow-y: scroll;
-            scrollbar-width: none; /* Firefox */
-            -ms-overflow-style: none;  /* IE and Edge */
+            scrollbar-width: none;
+            -ms-overflow-style: none;
             position: relative;
             border-left: 1px solid #2a2b30;
             border-right: 1px solid #2a2b30;
@@ -538,7 +536,7 @@
             display: flex; flex-direction: column;
         }
         .cp-time-pad {
-            height: 87.5px; /* (210 - 35) / 2 */
+            height: 87.5px;
             flex-shrink: 0;
         }
         .cp-time-item {
@@ -1074,8 +1072,9 @@ function getTaskSortDeadline(task) {
 function sortAndRenderTasks() {
     const sortBy = document.getElementById('sortSelect').value;
 
+    // Запоминаем позицию активной задачи
     const activeIndex = activeTaskId != null
-        ? currentTasks.findIndex(t => t.id === activeTaskId)
+        ? currentTasks.findIndex(t => String(t.id) === String(activeTaskId))
         : -1;
 
     const toSort = currentTasks.slice();
@@ -1098,10 +1097,11 @@ function sortAndRenderTasks() {
         return 0;
     });
 
+    // Возвращаем активную задачу на её прежнее место
     if (activeIndex >= 0 && activeTaskId != null) {
-        const activeTask = currentTasks.find(t => t.id === activeTaskId);
+        const activeTask = currentTasks.find(t => String(t.id) === String(activeTaskId));
         if (activeTask) {
-            const idxInSorted = toSort.findIndex(t => t.id === activeTaskId);
+            const idxInSorted = toSort.findIndex(t => String(t.id) === String(activeTaskId));
             if (idxInSorted >= 0) toSort.splice(idxInSorted, 1);
             const insertAt = Math.min(activeIndex, toSort.length);
             toSort.splice(insertAt, 0, activeTask);
@@ -1248,7 +1248,7 @@ function renderTasks() {
         }
 
         let cardClass = 'task-card';
-        if (activeTaskId === task.id) cardClass += ' active';
+        if (String(activeTaskId) === String(task.id)) cardClass += ' active';
         if (isOverdue) cardClass += ' overdue';
         if (hasOverdueComment) cardClass += ' has-overdue-comment';
         if (isLightColor(state.color)) cardClass += ' light-bg';
@@ -1259,9 +1259,13 @@ function renderTasks() {
         card.onclick = (e) => {
             if (e.target.closest('.task-meta-right') || e.target.closest('.comments-section') || e.target.closest('.status-circle') || e.target.closest('.palette-dropdown')) return;
             if (card.classList.contains('active') && (e.target.closest('.editable-title') || e.target.closest('.editable-desc') || e.target.closest('.checkbox-custom-label'))) return;
+            
             const wasActive = card.classList.contains('active');
-            document.querySelectorAll('.task-card').forEach(c => c.classList.remove('active'));
-            if (!wasActive) { card.classList.add('active'); activeTaskId = task.id; }
+            
+            if (!wasActive) { 
+                card.classList.add('active'); 
+                activeTaskId = task.id; 
+            }
             else {
                 activeTaskId = null;
                 sortAndRenderTasks();
@@ -1291,7 +1295,7 @@ function renderTasks() {
                 <div class="task-meta-right">
                     ${paletteBtnHtml}
                     <!-- Триггер для карточки (с годом) -->
-                    <input type="text" readonly class="native-dt-replacement" value="${displayDeadline}" onclick="event.stopPropagation();openCustomPicker(this, 'dt-${task.id}')" style="padding:3px 6px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:3px; cursor:pointer; width:120px; text-align:center; ${isOverdue ? 'color: #ff4a6b; border-color: var(--overdue-border);' : ''}">
+                    <input type="text" readonly class="native-dt-replacement" value="${displayDeadline}" onclick="event.stopPropagation();openCustomPicker(this, 'dt-${task.id}')" style="padding:3px 6px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:3px; cursor:pointer; width:130px; text-align:center; ${isOverdue ? 'color: #ff4a6b; border-color: var(--overdue-border);' : ''}">
                     <input type="hidden" id="dt-${task.id}" value="${localDeadline}" onchange="updateTaskDeadlineInline(${task.id}, this.value)">
                     
                     <button class="btn-action btn-del" onclick="event.stopPropagation();deleteTask(${task.id})">✕</button>
@@ -1304,7 +1308,7 @@ function renderTasks() {
                         <div class="comment-input" contenteditable="true" id="c-input-${task.id}" onkeydown="handleCommentKey(event, ${task.id})" placeholder="Комментарий..."></div>
                         <div class="comment-deadline-row" id="c-dl-row-${task.id}">
                             <!-- Триггер для нового комментария -->
-                            <input type="text" readonly class="native-dt-replacement" id="c-dl-text-${task.id}" value="" onclick="event.stopPropagation();openCustomPicker(this, 'c-dl-${task.id}')" style="padding:4px 8px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:4px; cursor:pointer; width:120px;">
+                            <input type="text" readonly class="native-dt-replacement" id="c-dl-text-${task.id}" value="" onclick="event.stopPropagation();openCustomPicker(this, 'c-dl-${task.id}')" style="padding:4px 8px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:4px; cursor:pointer; width:130px;">
                             <input type="hidden" id="c-dl-${task.id}">
                         </div>
                     </div>
@@ -1502,8 +1506,6 @@ function renderCustomPicker() {
     `;
     container.appendChild(footer);
 
-    const itemHeight = 35;
-
     // Прокрутка к выбранным значениям
     setTimeout(() => {
         const elH = hCol.querySelector(`.cp-time-item[data-val="${cpState.selectedHour}"]`);
@@ -1564,7 +1566,7 @@ function startEditCommentDeadline(taskId, commentId, badgeEl) {
     document.querySelectorAll('.comment-deadline-input').forEach(inp => {
         if (inp.dataset.temp === '1') inp.remove();
     });
-    const task = currentTasks.find(t => t.id === taskId);
+    const task = currentTasks.find(t => String(t.id) === String(taskId));
     const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
     if (!c) return;
 
@@ -1633,7 +1635,7 @@ function onKeyDownForPalette(e) {
 
 function openPalettePortal(ev, taskId) {
     ev.stopPropagation();
-    if (activePaletteTaskId === taskId && activePalettePortal) {
+    if (String(activePaletteTaskId) === String(taskId) && activePalettePortal) {
         closePalettePortal();
         return;
     }
@@ -1706,7 +1708,7 @@ function setCardBg(taskId, color) {
 
 function updateCardOverdueState(taskId) {
     const card = cardEl(taskId);
-    const task = currentTasks.find(t => t.id === taskId);
+    const task = currentTasks.find(t => String(t.id) === String(taskId));
     if (!card || !task) return;
     const hasOverdue = taskHasOverdueComment(task);
     card.classList.toggle('has-overdue-comment', hasOverdue);
@@ -1716,7 +1718,7 @@ function updateCardOverdueState(taskId) {
 }
 
 function updateCommentDom(taskId, commentId) {
-    const task = currentTasks.find(t => t.id === taskId);
+    const task = currentTasks.find(t => String(t.id) === String(taskId));
     if (!task || !task.comments) return;
     const c = task.comments.find(x => String(x.id) === String(commentId));
     if (!c) return;
@@ -1775,7 +1777,7 @@ function updateCommentDom(taskId, commentId) {
    Действия над задачами
    ============================================================ */
 function toggleTaskStatus(id) {
-    const task = currentTasks.find(t => t.id === id); if (!task) return;
+    const task = currentTasks.find(t => String(t.id) === String(id)); if (!task) return;
     const state = parseTaskStatus(task.status);
     const newChecked = !state.checked;
     task.status = `${state.color}|${newChecked ? '1' : '0'}|${state.label}`;
@@ -1785,7 +1787,7 @@ function toggleTaskStatus(id) {
 
 function changeTaskColor(id, colorValue) {
     if (!colorValue) return;
-    const task = currentTasks.find(t => t.id === id); if (!task) return;
+    const task = currentTasks.find(t => String(t.id) === String(id)); if (!task) return;
     const state = parseTaskStatus(task.status);
     task.status = `${colorValue}|${state.checked ? '1' : '0'}|${state.label}`;
     setCardBg(id, colorValue);
@@ -1793,7 +1795,7 @@ function changeTaskColor(id, colorValue) {
 }
 
 function updateTaskLabelInline(id, el) {
-    const task = currentTasks.find(t => t.id === id); if (!task) return;
+    const task = currentTasks.find(t => String(t.id) === String(id)); if (!task) return;
     const state = parseTaskStatus(task.status);
     const cleanLabel = el.innerText.trim().replace(/\|/g, '');
     task.status = `${state.color}|${state.checked ? '1' : '0'}|${cleanLabel}`;
@@ -1807,7 +1809,7 @@ function handleCommentKey(e, taskId) {
 function handleCommentTextKey(e, taskId, commentId, el) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el.blur(); }
     if (e.key === 'Escape') {
-        const task = currentTasks.find(t => t.id === taskId);
+        const task = currentTasks.find(t => String(t.id) === String(taskId));
         const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
         if (c) el.innerHTML = commentTextToHtml(c.text || '');
         el.blur();
@@ -1823,7 +1825,7 @@ function toggleCommentDeadlineInput(taskId) {
 }
 
 function clearCommentDeadline(taskId, commentId) {
-    const task = currentTasks.find(t => t.id === taskId);
+    const task = currentTasks.find(t => String(t.id) === String(taskId));
     const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
     if (!c) return;
     c.deadline = null;
@@ -1837,7 +1839,7 @@ function clearCommentDeadline(taskId, commentId) {
 }
 
 function updateCommentText(taskId, commentId, el) {
-    const task = currentTasks.find(t => t.id === taskId);
+    const task = currentTasks.find(t => String(t.id) === String(taskId));
     if (!task || !task.comments) return;
     const c = task.comments.find(x => String(x.id) === String(commentId));
     if (!c) return;
@@ -1909,7 +1911,7 @@ function addComment(taskId) {
         if (btn) btn.classList.remove('active');
     }
 
-    const task = currentTasks.find(t => t.id === taskId);
+    const task = currentTasks.find(t => String(t.id) === String(taskId));
     if (!task) return;
     task.comments = task.comments || [];
     const tempId = -Date.now();
@@ -1944,7 +1946,7 @@ function formatNowPretty() {
 
 function deleteComment(taskId, commentId) {
     if (!confirm('Удалить комментарий?')) return;
-    const task = currentTasks.find(t => t.id === taskId);
+    const task = currentTasks.find(t => String(t.id) === String(taskId));
     if (task && task.comments) {
         task.comments = task.comments.filter(c => String(c.id) !== String(commentId));
     }
@@ -1959,7 +1961,7 @@ function deleteComment(taskId, commentId) {
 }
 
 function updateTaskInline(id, el, field) {
-    const task = currentTasks.find(t => t.id === id); if (!task) return;
+    const task = currentTasks.find(t => String(t.id) === String(id)); if (!task) return;
     let val = el.innerHTML;
     if (field === 'title' && !el.innerText.trim()) { el.innerHTML = task.title; return alert('Заголовок пуст!'); }
     task[field] = val;
@@ -1967,7 +1969,7 @@ function updateTaskInline(id, el, field) {
 }
 
 function updateTaskDeadlineInline(id, val) {
-    const task = currentTasks.find(t => t.id === id); if (!task) return;
+    const task = currentTasks.find(t => String(t.id) === String(id)); if (!task) return;
     const formatted = val ? val.replace('T', ' ') + ':00' : null;
     task.deadline = formatted;
 
@@ -1997,7 +1999,7 @@ function updateTaskDeadlineInline(id, val) {
     apiWrite(id, 'PUT', { id: task.id, deadline: formatted })
         .then(() => {
             if (pendingWrites === 0) {
-                if (activeTaskId !== id) sortAndRenderTasks();
+                if (String(activeTaskId) !== String(id)) sortAndRenderTasks();
             }
         })
         .catch(err => console.error(err));
@@ -2005,7 +2007,7 @@ function updateTaskDeadlineInline(id, val) {
 
 function deleteTask(id) {
     if (!confirm('Удалить?')) return;
-    currentTasks = currentTasks.filter(t => t.id !== id);
+    currentTasks = currentTasks.filter(t => String(t.id) !== String(id));
     const card = cardEl(id);
     if (card) card.remove();
     renderCalendar();
@@ -2152,7 +2154,7 @@ async function toggleAudioRecord(taskId) {
 }
 
 function addAudioComment(taskId, base64) {
-    const task = currentTasks.find(t => t.id === taskId);
+    const task = currentTasks.find(t => String(t.id) === String(taskId));
     if (!task) return;
     task.comments = task.comments || [];
     const tempId = -Date.now();
