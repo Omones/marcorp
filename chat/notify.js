@@ -1,0 +1,295 @@
+/* notify.js — email-уведомления и @упоминания для чата.
+   Ни ключа, ни ссылки на Google-таблицу здесь нет:
+   адрес веб-приложения перехватывается у самого чата после входа. */
+(function () {
+  'use strict';
+
+  var API = '', CHAT_NAME = '';
+
+  /* --- 1. перехват адреса и имени (ставится до кода чата) --- */
+  function grabUrl(u) {
+    try {
+      var s = String(typeof u === 'string' ? u : (u && u.url) || '');
+      if (s.indexOf('script.google.') > -1) API = s.split('?')[0];
+    } catch (e) {}
+  }
+  function grabBody(b) {
+    try {
+      var n = null;
+      if (typeof b === 'string') n = new URLSearchParams(b).get('name');
+      else if (b instanceof URLSearchParams) n = b.get('name');
+      else if (typeof FormData !== 'undefined' && b instanceof FormData) n = b.get('name');
+      if (n) CHAT_NAME = String(n);
+    } catch (e) {}
+  }
+  var _fetch = window.fetch;
+  if (_fetch) window.fetch = function (u, o) { grabUrl(u); if (o) grabBody(o.body); return _fetch.apply(this, arguments); };
+  var _open = XMLHttpRequest.prototype.open, _send = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (m, u) { grabUrl(u); return _open.apply(this, arguments); };
+  XMLHttpRequest.prototype.send = function (b) { grabBody(b); return _send.apply(this, arguments); };
+
+  /* --- 2. helpers --- */
+  var $ = function (s) { return document.querySelector(s); };
+  function post(p) {
+    if (!API) { toast('Сначала войдите в чат по ключу'); return Promise.reject(new Error('no api')); }
+    return fetch(API, { method: 'POST', body: new URLSearchParams(p) }).then(function (r) { return r.json(); });
+  }
+  function whenApi(cb, n) {
+    n = n || 0;
+    if (API) return cb();
+    if (n < 60) setTimeout(function () { whenApi(cb, n + 1); }, 500);
+  }
+  function toast(msg) {
+    var t = document.createElement('div');
+    t.className = 'ms-toast'; t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 4500);
+  }
+  function currentKey() {
+    var h = (location.hash || '').replace(/\D/g, '');
+    if (/^\d{9}$/.test(h)) return h;
+    var m = API.match(/(^|\D)(\d{9})(\D|$)/);
+    return m ? m[2] : '';
+  }
+  function myNick() { return localStorage.getItem('msNick') || CHAT_NAME || ''; }
+
+  /* --- 3. UI --- */
+  function init() {
+    var st = document.createElement('style');
+    st.textContent =
+      '.ms-btn{margin:0 4px;padding:6px 12px;border:0;border-radius:6px;background:#2b6cb0;color:#fff;cursor:pointer;font-size:13px}' +
+      '.ms-btn[disabled]{opacity:.45;cursor:not-allowed}' +
+      '#msBar.ms-fixed{position:fixed;top:10px;right:10px;z-index:9998;display:flex;gap:6px}' +
+      '#msOverlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:9999}' +
+      '#msOverlay[hidden]{display:none}' +
+      '#msBox{background:#fff;color:#222;padding:22px;border-radius:12px;max-width:430px;width:92%;font:14px/1.5 Arial,sans-serif;max-height:85vh;overflow:auto}' +
+      '#msBox h3{margin:0 0 14px}' +
+      '#msBox label{display:block;margin-bottom:12px}' +
+      '#msBox input[type=email],#msBox input[type=text]{width:100%;padding:8px;margin-top:4px;box-sizing:border-box;border:1px solid #ccc;border-radius:6px}' +
+      '.ms-chk{display:flex!important;gap:8px;align-items:center}' +
+      '.ms-hint{color:#888;font-size:12px;margin:6px 0}' +
+      '.ms-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}' +
+      '.ms-row button{padding:8px 14px;border:0;border-radius:6px;background:#2b6cb0;color:#fff;cursor:pointer}' +
+      '.ms-row button.ms-gray{background:#e2e8f0;color:#222}' +
+      '#msMsg{margin-top:10px;font-size:13px}' +
+      '.ms-u{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #eee}' +
+      '.ms-u b{flex:1}.ms-u small{color:#999}' +
+      '.ms-u button{padding:5px 10px;border:0;border-radius:6px;background:#e2e8f0;color:#222;cursor:pointer;font-size:12px}' +
+      '.ms-mention{color:#2b6cb0;font-weight:600;cursor:pointer}' +
+      '.ms-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;' +
+      'padding:12px 18px;border-radius:8px;z-index:10000;font:14px Arial;max-width:90%;text-align:center}';
+    document.head.appendChild(st);
+
+    var bar = document.createElement('span');
+    bar.id = 'msBar';
+    bar.innerHTML = '<button id="msSubBtn" class="ms-btn" type="button" disabled>🔔 Уведомлять меня на email</button>' +
+                    '<button id="msUsersBtn" class="ms-btn" type="button" disabled>👥 Участники</button>';
+    document.body.appendChild(bar);
+
+    var ov = document.createElement('div');
+    ov.id = 'msOverlay'; ov.hidden = true;
+    ov.innerHTML =
+      '<div id="msBox">' +
+        '<div id="msSub">' +
+          '<h3>Уведомления на email</h3>' +
+          '<label>Email<input id="msEmail" type="email" placeholder="you@mail.ru"></label>' +
+          '<label>Ник для @упоминаний<input id="msNick" type="text" placeholder="например, ivan"></label>' +
+          '<label class="ms-chk"><input id="msAll" type="checkbox"> уведомлять обо всех новых сообщениях</label>' +
+          '<p class="ms-hint">Упоминания через @ник приходят всегда. Ник должен совпадать с вашим именем в чате.</p>' +
+          '<div class="ms-row"><button id="msSave" type="button">Подписаться</button>' +
+          '<button id="msOff" type="button" class="ms-gray">Отключить</button>' +
+          '<button class="ms-gray ms-close" type="button">Закрыть</button></div>' +
+          '<div id="msMsg"></div>' +
+        '</div>' +
+        '<div id="msUsers" hidden><h3>Зарегистрированные участники</h3><div id="msList">Загрузка…</div>' +
+          '<div class="ms-row"><button class="ms-gray ms-close" type="button">Закрыть</button></div></div>' +
+      '</div>';
+    document.body.appendChild(ov);
+
+    $('#msSubBtn').onclick   = function () { open('sub'); };
+    $('#msUsersBtn').onclick = function () { open('users'); };
+    ov.onclick = function (e) { if (e.target === ov) ov.hidden = true; };
+    ov.querySelectorAll('.ms-close').forEach(function (b) { b.onclick = function () { ov.hidden = true; }; });
+    $('#msSave').onclick = save;
+    $('#msOff').onclick  = off;
+
+    document.addEventListener('click', function (e) {
+      var m = e.target.closest && e.target.closest('.ms-mention');
+      if (!m) return;
+      if (!confirm('Пригласить @' + m.dataset.nick + ' в чат по email?')) return;
+      post({ action: 'invite', to: m.dataset.nick, from: myNick() || 'Гость' })
+        .then(function (r) { toast(r.status === 'success' ? '✔ Приглашение отправлено' : '⚠ ' + r.error); })
+        .catch(function () {});
+    });
+
+    mount(); refresh(); handleActionLink();
+
+    var timer = null;
+    var obs = new MutationObserver(function () {
+      obs.disconnect();
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        mount(); refresh(); highlight(document.body);
+        obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+      }, 200);
+    });
+    obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+
+  function mount() {
+    var bar = $('#msBar'); if (!bar) return;
+    var logout = [].slice.call(document.querySelectorAll('button')).filter(function (b) {
+      return /выйти/i.test(b.textContent || '') && !b.closest('#msOverlay');
+    })[0];
+    if (logout && logout.parentNode && bar.nextSibling !== logout) {
+      bar.classList.remove('ms-fixed');
+      logout.parentNode.insertBefore(bar, logout);
+    } else if (!logout && !bar.classList.contains('ms-fixed')) {
+      bar.classList.add('ms-fixed');
+    }
+  }
+  function refresh() {
+    var b = $('#msSubBtn'), u = $('#msUsersBtn'); if (!b) return;
+    b.disabled = u.disabled = !API;
+    b.textContent = localStorage.getItem('msMail') ? '🔔 Уведомления: @' + myNick() : '🔔 Уведомлять меня на email';
+    b.title = u.title = API ? '' : 'Сначала войдите в чат по ключу';
+  }
+  function open(tab) {
+    $('#msOverlay').hidden = false;
+    $('#msSub').hidden   = tab !== 'sub';
+    $('#msUsers').hidden = tab !== 'users';
+    if (tab === 'sub') {
+      $('#msEmail').value = localStorage.getItem('msMail') || '';
+      $('#msNick').value  = myNick();
+      $('#msAll').checked = localStorage.getItem('msAll') === '1';
+      $('#msMsg').textContent = '';
+    } else loadUsers();
+  }
+
+  function save() {
+    var email = $('#msEmail').value.trim(), nick = $('#msNick').value.trim();
+    var all = $('#msAll').checked ? '1' : '0', msg = $('#msMsg');
+    msg.textContent = 'Отправка…';
+    post({ action: 'subscribe', email: email, nick: nick, all: all, key: currentKey() })
+      .then(function (r) {
+        if (r.status !== 'success') { msg.textContent = '⚠ ' + r.error; return; }
+        localStorage.setItem('msMail', email);
+        localStorage.setItem('msNick', nick);
+        localStorage.setItem('msAll', all);
+        localStorage.setItem('msToken', r.token || '');
+        refresh();
+        msg.textContent = r.needConfirm ? '✉️ Письмо со ссылкой подтверждения отправлено на ' + email : '✔ Готово!';
+      })
+      .catch(function () { msg.textContent = '⚠ Ошибка сети'; });
+  }
+  function off() {
+    var token = localStorage.getItem('msToken'), msg = $('#msMsg');
+    var done = function () {
+      localStorage.removeItem('msMail'); localStorage.removeItem('msToken');
+      refresh(); msg.textContent = '✔ Уведомления отключены';
+    };
+    if (token) post({ action: 'unsubscribe', token: token }).then(done).catch(done);
+    else done();
+  }
+
+  function loadUsers() {
+    var box = $('#msList'); box.textContent = 'Загрузка…';
+    if (!API) { box.textContent = 'Сначала войдите в чат по ключу'; return; }
+    fetch(API + '?action=users').then(function (r) { return r.json(); }).then(function (r) {
+      if (!r.users || !r.users.length) { box.textContent = 'Пока никто не зарегистрирован.'; return; }
+      box.innerHTML = '';
+      r.users.forEach(function (u) {
+        var row = document.createElement('div'); row.className = 'ms-u';
+        var name = document.createElement('b'); name.textContent = '@' + u.nick;
+        var mail = document.createElement('small'); mail.textContent = u.email || '';
+        var at = document.createElement('button'); at.textContent = '@ упомянуть';
+        at.onclick = function () { insertMention(u.nick); $('#msOverlay').hidden = true; };
+        var inv = document.createElement('button'); inv.textContent = 'Пригласить';
+        inv.onclick = function () {
+          inv.disabled = true; inv.textContent = '…';
+          post({ action: 'invite', to: u.nick, from: myNick() || 'Гость' }).then(function (res) {
+            inv.textContent = res.status === 'success' ? '✔' : '⚠';
+            if (res.error) toast(res.error);
+          }).catch(function () { inv.textContent = '⚠'; });
+        };
+        row.appendChild(name); row.appendChild(mail); row.appendChild(at); row.appendChild(inv);
+        box.appendChild(row);
+      });
+    }).catch(function () { box.textContent = '⚠ Не удалось загрузить список'; });
+  }
+
+  function msgInput() {
+    var send = [].slice.call(document.querySelectorAll('button')).filter(function (b) {
+      return /отправить/i.test(b.textContent || '');
+    })[0];
+    var box = send;
+    for (var i = 0; i < 4 && box; i++) {
+      box = box.parentNode;
+      var f = box && box.querySelector && box.querySelector('textarea, input[type=text], [contenteditable="true"]');
+      if (f) return f;
+    }
+    var all = [].slice.call(document.querySelectorAll('textarea, input[type=text], [contenteditable="true"]'))
+      .filter(function (e) { return !e.closest('#msOverlay') && e.offsetParent !== null; });
+    return all[all.length - 1] || null;
+  }
+  function insertMention(nk) {
+    var inp = msgInput();
+    if (!inp) { prompt('Скопируйте упоминание:', '@' + nk); return; }
+    if (inp.isContentEditable) inp.textContent += '@' + nk + ' ';
+    else inp.value = (inp.value ? inp.value.replace(/\s*$/, ' ') : '') + '@' + nk + ' ';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.focus();
+  }
+
+  /* --- 4. подсветка @упоминаний в ленте --- */
+  function highlight(root) {
+    if (!root) return;
+    var re = /@([0-9A-Za-zА-Яа-яЁё_\-]{2,32})/g;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        if (!n.nodeValue || n.nodeValue.indexOf('@') < 0) return NodeFilter.FILTER_REJECT;
+        var p = n.parentNode;
+        if (!p || p.nodeType !== 1) return NodeFilter.FILTER_REJECT;
+        if (p.closest('#msOverlay,#msBar,.ms-mention,.ms-toast,script,style,textarea,button,a'))
+          return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var list = [], n;
+    while ((n = walker.nextNode())) list.push(n);
+    list.forEach(function (node) {
+      var text = node.nodeValue, m, last = 0, frag = null;
+      re.lastIndex = 0;
+      while ((m = re.exec(text))) {
+        if (m.index > 0 && !/[\s(«\[,.!?;:]/.test(text.charAt(m.index - 1))) continue;
+        frag = frag || document.createDocumentFragment();
+        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        var s = document.createElement('span');
+        s.className = 'ms-mention'; s.dataset.nick = m[1]; s.textContent = '@' + m[1];
+        frag.appendChild(s);
+        last = m.index + m[0].length;
+      }
+      if (frag) {
+        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+        node.parentNode.replaceChild(frag, node);
+      }
+    });
+  }
+
+  /* --- 5. ссылки подтверждения/отписки из писем --- */
+  function handleActionLink() {
+    var q = new URLSearchParams(location.search), a = q.get('a'), t = q.get('t');
+    if (!a || !t) return;
+    history.replaceState(null, '', location.pathname + location.hash);
+    whenApi(function () {
+      post({ action: a, token: t }).then(function (r) {
+        toast(r.status === 'success'
+          ? (a === 'confirm' ? '✔ Подписка подтверждена' : '✔ Вы отписались')
+          : '⚠ ' + (r.error || 'Ссылка недействительна'));
+      }).catch(function () {});
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
