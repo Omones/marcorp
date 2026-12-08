@@ -3,9 +3,7 @@ let archivedTasks = [];
 let activeTab = 'active';
 let activeTaskId = null;
 let playedDeadlines = new Set();
-let periods = []; // Используется в core.js
 
-// Вспомогательные функции
 function mergeComments(localComments, serverComments) {
     const local = Array.isArray(localComments) ? localComments : [];
     const server = Array.isArray(serverComments) ? serverComments : [];
@@ -104,12 +102,52 @@ function sortAndRenderTasks() {
     renderTasks();
 }
 
-function parseTaskStatus(statusStr) { /* ... */ }
-function parseCommentDeadline(deadlineStr) { /* ... */ }
-function taskHasOverdueComment(task) { /* ... */ }
-function formatCommentDeadlineShort(deadlineStr) { /* ... */ }
-function formatFullDeadline(deadlineStr) { /* ... */ }
-function toLocalInputValue(deadlineStr) { /* ... */ }
+function parseTaskStatus(statusStr) {
+    const defaultObj = { color: '#1e1f25', checked: false, label: '' };
+    if (!statusStr) return defaultObj;
+    if (statusStr.startsWith('#') && !statusStr.includes('|')) {
+        const isDone = statusStr.endsWith('_done');
+        return { color: statusStr.replace('_done', ''), checked: isDone, label: '' };
+    }
+    const parts = statusStr.split('|');
+    return { color: parts[0] || '#1e1f25', checked: parts[1] === '1', label: parts[2] || '' };
+}
+
+function parseCommentDeadline(deadlineStr) {
+    if (!deadlineStr) return null;
+    const d = new Date(deadlineStr);
+    return isNaN(d.getTime()) ? null : d;
+}
+
+function taskHasOverdueComment(task) {
+    if (!task.comments || !task.comments.length) return false;
+    const now = new Date();
+    return task.comments.some(c => {
+        const d = parseCommentDeadline(c.deadline);
+        return d && d < now;
+    });
+}
+
+function formatCommentDeadlineShort(deadlineStr) {
+    const d = parseCommentDeadline(deadlineStr);
+    if (!d) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(d.getDate())}.${pad(d.getMonth()+1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatFullDeadline(deadlineStr) {
+    const d = parseCommentDeadline(deadlineStr);
+    if (!d) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(d.getDate())}.${pad(d.getMonth()+1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function toLocalInputValue(deadlineStr) {
+    const d = parseCommentDeadline(deadlineStr);
+    if (!d) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 function commentItemHtml(taskId, c, now) {
     const cDl = parseCommentDeadline(c.deadline);
@@ -154,9 +192,9 @@ function applyCardColor(card, color) {
 }
 
 function renderTasks() {
-    // Сохранение ввода
     const activeInput = document.activeElement;
     let savedCommentText = ''; let savedInputTaskId = null;
+
     if (activeInput && activeInput.classList.contains('comment-input')) {
         savedInputTaskId = parseInt(activeInput.id.replace('c-input-', ''));
         savedCommentText = activeInput.innerHTML;
@@ -197,6 +235,7 @@ function renderTasks() {
             if (e.target.closest('.task-meta-right') || e.target.closest('.comments-section') || e.target.closest('.status-circle') || e.target.closest('.palette-dropdown')) return;
             if (card.classList.contains('active') && (e.target.closest('.editable-title') || e.target.closest('.editable-desc') || e.target.closest('.checkbox-custom-label'))) return;
             const wasActive = card.classList.contains('active');
+            
             if (!wasActive) { card.classList.add('active'); activeTaskId = task.id; }
             else { activeTaskId = null; sortAndRenderTasks(); }
         };
@@ -221,7 +260,8 @@ function renderTasks() {
                     <div class="task-meta-right">
                         <button class="btn-ghost" onclick="event.stopPropagation();restoreTask(${task.id})" title="Восстановить">↩ Восстановить</button>
                     </div>
-                </div>`;
+                </div>
+            `;
         } else {
             card.innerHTML = `
                 <div class="task-row">
@@ -256,7 +296,8 @@ function renderTasks() {
                         <button class="btn-rec" id="rec-btn-${task.id}" title="Запись аудио (макс. 15 сек)" onclick="event.stopPropagation();toggleAudioRecord(${task.id})">⏺</button>
                         <button class="btn-comment" onclick="event.stopPropagation();addComment(${task.id})">→</button>
                     </div>
-                </div>`;
+                </div>
+            `;
         }
         container.appendChild(card);
 
@@ -294,6 +335,15 @@ function renderTasks() {
     renderCalendar();
 }
 
+function switchTab(tab) {
+    if (activeTab === tab) return;
+    activeTab = tab;
+    document.getElementById('tab-active').classList.toggle('active', tab === 'active');
+    document.getElementById('tab-archive').classList.toggle('active', tab === 'archive');
+    activeTaskId = null; 
+    sortAndRenderTasks();
+}
+
 function restoreTask(id) {
     if (!confirm('Восстановить задачу?')) return;
     apiCall('RESTORE', { id: id }).then(res => {
@@ -305,26 +355,217 @@ function restoreTask(id) {
 /* Кастомный пикер */
 let cpState = null;
 let activeTriggerInput = null;
-function closeCustomPicker(save = false) { /* ... */ }
-function openCustomPicker(triggerInput, hiddenInputId) { /* ... */ }
-function renderCustomPicker() { /* ... */ }
+
+function closeCustomPicker(save = false) {
+    if (!cpState) return;
+    const overlay = document.getElementById('cp-overlay');
+    if (overlay) overlay.remove();
+    const hiddenInput = cpState.hiddenInput;
+    const triggerInput = activeTriggerInput;
+
+    if (save) {
+        const y = cpState.viewYear;
+        const m = String(cpState.viewMonth + 1).padStart(2, '0');
+        const d = String(cpState.selectedDay).padStart(2, '0');
+        const h = String(cpState.selectedHour).padStart(2, '0');
+        const min = String(cpState.selectedMinute).padStart(2, '0');
+        const strVal = `${y}-${m}-${d}T${h}:${min}`;
+        if (hiddenInput) {
+            hiddenInput.value = strVal;
+            hiddenInput.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if (triggerInput) triggerInput.value = `${d}.${m}.${y} ${h}:${min}`;
+    }
+    if (cpState.isTemp) {
+        if (hiddenInput && hiddenInput.parentElement) hiddenInput.remove();
+        if (triggerInput && triggerInput.parentElement) triggerInput.remove();
+    }
+    cpState = null;
+    activeTriggerInput = null;
+}
+
+function openCustomPicker(triggerInput, hiddenInputId) {
+    if (cpState) closeCustomPicker();
+    const hiddenInput = document.getElementById(hiddenInputId);
+    if (!hiddenInput) return;
+    activeTriggerInput = triggerInput;
+
+    let baseDate = new Date();
+    if (hiddenInput.value) {
+        const d = new Date(hiddenInput.value);
+        if (!isNaN(d.getTime())) baseDate = d;
+    }
+    cpState = {
+        hiddenInput: hiddenInput, viewYear: baseDate.getFullYear(), viewMonth: baseDate.getMonth(),
+        selectedDay: baseDate.getDate(), selectedHour: baseDate.getHours(), selectedMinute: baseDate.getMinutes(), isTemp: false
+    };
+    renderCustomPicker();
+}
+
+function renderCustomPicker() {
+    let overlay = document.getElementById('cp-overlay');
+    if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'cp-overlay';
+        overlay.className = 'cp-overlay';
+        overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) closeCustomPicker(false); });
+        document.body.appendChild(overlay);
+    }
+    overlay.innerHTML = ''; 
+
+    const container = document.createElement('div');
+    container.className = 'cp-container';
+    overlay.appendChild(container);
+
+    const months = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+    
+    const topbar = document.createElement('div');
+    topbar.className = 'cp-topbar';
+    topbar.innerHTML = `
+        <div>${months[cpState.viewMonth]} ${cpState.viewYear}</div>
+        <div class="cp-arrows">
+            <span class="cp-arrow" onclick="event.stopPropagation();cpState.viewMonth--;if(cpState.viewMonth<0){cpState.viewMonth=11;cpState.viewYear--;}renderCustomPicker();">▲</span>
+            <span class="cp-arrow" onclick="event.stopPropagation();cpState.viewMonth++;if(cpState.viewMonth>11){cpState.viewMonth=0;cpState.viewYear++;}renderCustomPicker();">▼</span>
+        </div>
+    `;
+    container.appendChild(topbar);
+
+    const main = document.createElement('div');
+    main.className = 'cp-main';
+    container.appendChild(main);
+
+    const cal = document.createElement('div');
+    cal.className = 'cp-calendar';
+    cal.innerHTML = `<div class="cp-cal-header"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>`;
+    
+    const grid = document.createElement('div');
+    grid.className = 'cp-cal-grid';
+    const firstDay = new Date(cpState.viewYear, cpState.viewMonth, 1);
+    const startDay = (firstDay.getDay() + 6) % 7;
+    const daysInMonth = new Date(cpState.viewYear, cpState.viewMonth + 1, 0).getDate();
+    const today = new Date();
+    
+    for (let i = 0; i < startDay; i++) grid.innerHTML += `<div class="cp-cal-day other"></div>`;
+    for (let i = 1; i <= daysInMonth; i++) {
+        const isToday = (i === today.getDate() && cpState.viewMonth === today.getMonth() && cpState.viewYear === today.getFullYear());
+        const isSel = (i === cpState.selectedDay);
+        const cls = `cp-cal-day ${isToday?'today':''} ${isSel?'selected':''}`;
+        grid.innerHTML += `<div class="${cls}" onclick="event.stopPropagation();cpState.selectedDay=${i};renderCustomPicker();">${i}</div>`;
+    }
+    cal.appendChild(grid);
+    main.appendChild(cal);
+
+    const hCol = document.createElement('div');
+    hCol.className = 'cp-time-col';
+    hCol.id = 'cp-h-col';
+    const hInner = document.createElement('div');
+    hInner.className = 'cp-time-inner';
+    hInner.innerHTML += `<div class="cp-time-pad"></div>`;
+    for (let i = 0; i < 24; i++) {
+        const sel = i === cpState.selectedHour ? 'selected' : '';
+        hInner.innerHTML += `<div class="cp-time-item ${sel}" data-val="${i}">${String(i).padStart(2, '0')}</div>`;
+    }
+    hInner.innerHTML += `<div class="cp-time-pad"></div>`;
+    hCol.appendChild(hInner);
+    main.appendChild(hCol);
+
+    const mCol = document.createElement('div');
+    mCol.className = 'cp-time-col';
+    mCol.id = 'cp-m-col';
+    const mInner = document.createElement('div');
+    mInner.className = 'cp-time-inner';
+    mInner.innerHTML += `<div class="cp-time-pad"></div>`;
+    for (let i = 0; i < 60; i++) {
+        const sel = i === cpState.selectedMinute ? 'selected' : '';
+        mInner.innerHTML += `<div class="cp-time-item ${sel}" data-val="${i}">${String(i).padStart(2, '0')}</div>`;
+    }
+    mInner.innerHTML += `<div class="cp-time-pad"></div>`;
+    mCol.appendChild(mInner);
+    main.appendChild(mCol);
+
+    const footer = document.createElement('div');
+    footer.className = 'cp-footer';
+    footer.innerHTML = `
+        <button class="cp-btn-text" onclick="event.stopPropagation();closeCustomPicker(false);">Отмена</button>
+        <span class="cp-selected-preview">${String(cpState.selectedHour).padStart(2,'0')}:${String(cpState.selectedMinute).padStart(2,'0')}</span>
+        <button class="cp-btn-text" onclick="event.stopPropagation();closeCustomPicker(true);">Готово</button>
+    `;
+    container.appendChild(footer);
+
+    setTimeout(() => {
+        const elH = hCol.querySelector(`.cp-time-item[data-val="${cpState.selectedHour}"]`);
+        const elM = mCol.querySelector(`.cp-time-item[data-val="${cpState.selectedMinute}"]`);
+        if (elH) hCol.scrollTop = elH.offsetTop - 87.5;
+        if (elM) mCol.scrollTop = elM.offsetTop - 87.5;
+
+        const handleWheel = (e, col, isHour) => {
+            e.preventDefault(); e.stopPropagation();
+            const dir = e.deltaY < 0 ? -1 : 1;
+            let val = isHour ? cpState.selectedHour : cpState.selectedMinute;
+            val += dir;
+            if (isHour) { if (val < 0) val = 23; if (val > 23) val = 0; }
+            else { if (val < 0) val = 59; if (val > 59) val = 0; }
+            
+            if (isHour) cpState.selectedHour = val;
+            else cpState.selectedMinute = val;
+
+            col.querySelectorAll('.cp-time-item').forEach(el => el.classList.toggle('selected', parseInt(el.dataset.val) === val));
+            footer.querySelector('.cp-selected-preview').textContent = `${String(cpState.selectedHour).padStart(2,'0')}:${String(cpState.selectedMinute).padStart(2,'0')}`;
+            const targetEl = col.querySelector(`.cp-time-item[data-val="${val}"]`);
+            if (targetEl) col.scrollTop = targetEl.offsetTop - 87.5;
+        };
+
+        hCol.addEventListener('wheel', (e) => handleWheel(e, hCol, true), { passive: false });
+        mCol.addEventListener('wheel', (e) => handleWheel(e, mCol, false), { passive: false });
+        
+        hCol.addEventListener('click', (e) => {
+            const item = e.target.closest('.cp-time-item');
+            if (item) {
+                const val = parseInt(item.dataset.val);
+                cpState.selectedHour = val;
+                hCol.querySelectorAll('.cp-time-item').forEach(el => el.classList.toggle('selected', parseInt(el.dataset.val) === val));
+                footer.querySelector('.cp-selected-preview').textContent = `${String(cpState.selectedHour).padStart(2,'0')}:${String(cpState.selectedMinute).padStart(2,'0')}`;
+                hCol.scrollTop = item.offsetTop - 87.5;
+            }
+        });
+        mCol.addEventListener('click', (e) => {
+            const item = e.target.closest('.cp-time-item');
+            if (item) {
+                const val = parseInt(item.dataset.val);
+                cpState.selectedMinute = val;
+                mCol.querySelectorAll('.cp-time-item').forEach(el => el.classList.toggle('selected', parseInt(el.dataset.val) === val));
+                footer.querySelector('.cp-selected-preview').textContent = `${String(cpState.selectedHour).padStart(2,'0')}:${String(cpState.selectedMinute).padStart(2,'0')}`;
+                mCol.scrollTop = item.offsetTop - 87.5;
+            }
+        });
+    }, 0);
+}
 
 function startEditCommentDeadline(taskId, commentUid, badgeEl) {
+    document.querySelectorAll('.comment-deadline-input').forEach(inp => {
+        if (inp.dataset.temp === '1') inp.remove();
+    });
     const task = currentTasks.find(t => String(t.id) === String(taskId));
     const c = task && task.comments ? task.comments.find(x => x.uid === commentUid) : null;
     if (!c) return;
+
     const tempId = `temp-dl-${Date.now()}`;
     const hiddenInput = document.createElement('input');
-    hiddenInput.type = 'hidden'; hiddenInput.id = tempId;
+    hiddenInput.type = 'hidden';
+    hiddenInput.id = tempId;
     hiddenInput.value = c.deadline ? toLocalInputValue(c.deadline) : '';
     document.body.appendChild(hiddenInput);
 
     const trigger = document.createElement('div');
     trigger.className = 'native-dt-replacement';
-    trigger.style.position = 'absolute'; trigger.style.opacity = '0'; trigger.style.pointerEvents = 'none';
+    trigger.style.position = 'absolute';
+    trigger.style.opacity = '0';
+    trigger.style.pointerEvents = 'none';
     const rect = badgeEl.getBoundingClientRect();
-    trigger.style.left = rect.left + 'px'; trigger.style.top = rect.top + 'px';
-    trigger.style.width = rect.width + 'px'; trigger.style.height = rect.height + 'px';
+    trigger.style.left = rect.left + 'px';
+    trigger.style.top = rect.top + 'px';
+    trigger.style.width = rect.width + 'px';
+    trigger.style.height = rect.height + 'px';
     document.body.appendChild(trigger);
 
     hiddenInput.addEventListener('change', () => {
@@ -332,8 +573,11 @@ function startEditCommentDeadline(taskId, commentUid, badgeEl) {
         const newDeadline = newVal ? (newVal.length === 16 ? newVal + ':00' : newVal) : null;
         c.deadline = newDeadline;
         updateCommentDom(taskId, commentUid);
-        apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'set_deadline', comment_uid: commentUid, comment_deadline: newDeadline });
-        hiddenInput.remove(); trigger.remove();
+        apiWrite(taskId, 'PUT', {
+            id: taskId, comment_action: 'set_deadline', comment_uid: commentUid, comment_deadline: newDeadline
+        });
+        hiddenInput.remove();
+        trigger.remove();
     }, { once: true });
 
     openCustomPicker(trigger, tempId);
@@ -343,20 +587,91 @@ function startEditCommentDeadline(taskId, commentUid, badgeEl) {
 /* Палитра */
 let activePalettePortal = null;
 let activePaletteTaskId = null;
-function closePalettePortal() { /* ... */ }
-function onDocMouseDownForPalette(e) { /* ... */ }
-function onKeyDownForPalette(e) { /* ... */ }
-function openPalettePortal(ev, taskId) { /* ... */ }
 
-/* Действия */
-function setStatusCircle(taskId, checked) { /* ... */ }
-function setCardBg(taskId, color) { /* ... */ }
-function updateCardOverdueState(taskId) { /* ... */ }
+function closePalettePortal() {
+    if (activePalettePortal && activePalettePortal.parentElement) activePalettePortal.remove();
+    activePalettePortal = null;
+    activePaletteTaskId = null;
+    document.removeEventListener('mousedown', onDocMouseDownForPalette, true);
+    document.removeEventListener('keydown', onKeyDownForPalette, true);
+    window.removeEventListener('resize', closePalettePortal);
+    window.removeEventListener('scroll', closePalettePortal, true);
+}
+
+function onDocMouseDownForPalette(e) {
+    if (!activePalettePortal) return;
+    if (activePalettePortal.contains(e.target)) return;
+    closePalettePortal();
+}
+function onKeyDownForPalette(e) { if (e.key === 'Escape') closePalettePortal(); }
+
+function openPalettePortal(ev, taskId) {
+    ev.stopPropagation();
+    if (String(activePaletteTaskId) === String(taskId) && activePalettePortal) { closePalettePortal(); return; }
+    closePalettePortal();
+
+    const btn = ev.currentTarget;
+    const rect = btn.getBoundingClientRect();
+    const portal = document.createElement('div');
+    portal.className = 'palette-portal';
+    let top = rect.bottom + 6, left = rect.right - 5 * 22 - 12;
+    if (left < 8) left = 8;
+    const estHeight = 2 * 22 + 12 + 4;
+    if (top + estHeight > window.innerHeight - 8) { top = rect.top - estHeight - 6; if (top < 8) top = 8; }
+    portal.style.top = top + 'px'; portal.style.left = left + 'px';
+
+    PALETTE_COLORS.forEach(color => {
+        const cell = document.createElement('div');
+        cell.className = 'inline-cell';
+        cell.style.backgroundColor = color;
+        cell.title = color;
+        cell.onclick = (e) => { e.stopPropagation(); changeTaskColor(taskId, color); closePalettePortal(); };
+        portal.appendChild(cell);
+    });
+
+    document.body.appendChild(portal);
+    activePalettePortal = portal;
+    activePaletteTaskId = taskId;
+
+    setTimeout(() => {
+        document.addEventListener('mousedown', onDocMouseDownForPalette, true);
+        document.addEventListener('keydown', onKeyDownForPalette, true);
+        window.addEventListener('resize', closePalettePortal);
+        window.addEventListener('scroll', closePalettePortal, true);
+    }, 0);
+}
+
+/* Обновление DOM */
+function cardEl(taskId) { return document.querySelector(`.task-card[data-task-id="${taskId}"]`); }
+function commentEl(taskId, commentUid) {
+    const card = cardEl(taskId); return card ? card.querySelector(`.comment-item[data-comment-uid="${commentUid}"]`) : null;
+}
+
+function setStatusCircle(taskId, checked) {
+    const card = cardEl(taskId); if (!card) return;
+    const circle = card.querySelector('.status-circle');
+    if (circle) circle.classList.toggle('checked', !!checked);
+}
+
+function setCardBg(taskId, color) {
+    const card = cardEl(taskId); if (card) applyCardColor(card, color);
+}
+
+function updateCardOverdueState(taskId) {
+    const card = cardEl(taskId);
+    const task = currentTasks.find(t => String(t.id) === String(taskId));
+    if (!card || !task) return;
+    card.classList.toggle('has-overdue-comment', taskHasOverdueComment(task));
+    const isOverdue = task.deadline && new Date(task.deadline) < new Date();
+    card.classList.toggle('overdue', !!isOverdue);
+    updateScrollDownHint();
+}
+
 function updateCommentDom(taskId, commentUid) {
     const task = currentTasks.find(t => String(t.id) === String(taskId));
     if (!task || !task.comments) return;
     const c = task.comments.find(x => x.uid === commentUid);
-    const el = document.querySelector(`.comment-item[data-comment-uid="${commentUid}"]`);
+    const el = commentEl(taskId, commentUid);
     if (!c || !el) return;
 
     const now = new Date();
@@ -400,12 +715,52 @@ function updateCommentDom(taskId, commentUid) {
     updateCardOverdueState(taskId);
 }
 
-function toggleTaskStatus(id) { /* ... */ }
-function changeTaskColor(id, colorValue) { /* ... */ }
-function updateTaskLabelInline(id, el) { /* ... */ }
-function handleCommentKey(e, taskId) { /* ... */ }
-function handleCommentTextKey(e, taskId, commentUid, el) { /* ... */ }
-function toggleCommentDeadlineInput(taskId) { /* ... */ }
+/* Действия */
+function toggleTaskStatus(id) {
+    const task = currentTasks.find(t => String(t.id) === String(id)); if (!task) return;
+    const state = parseTaskStatus(task.status);
+    const newChecked = !state.checked;
+    task.status = `${state.color}|${newChecked ? '1' : '0'}|${state.label}`;
+    setStatusCircle(id, newChecked);
+    apiWrite(id, 'PUT', { id: id, status: task.status });
+}
+
+function changeTaskColor(id, colorValue) {
+    if (!colorValue) return;
+    const task = currentTasks.find(t => String(t.id) === String(id)); if (!task) return;
+    const state = parseTaskStatus(task.status);
+    task.status = `${colorValue}|${state.checked ? '1' : '0'}|${state.label}`;
+    setCardBg(id, colorValue);
+    apiWrite(id, 'PUT', { id: id, status: task.status });
+}
+
+function updateTaskLabelInline(id, el) {
+    const task = currentTasks.find(t => String(t.id) === String(id)); if (!task) return;
+    const state = parseTaskStatus(task.status);
+    const cleanLabel = el.innerText.trim().replace(/\|/g, '');
+    task.status = `${state.color}|${state.checked ? '1' : '0'}|${cleanLabel}`;
+    apiWrite(id, 'PUT', { id: id, status: task.status });
+}
+
+function handleCommentKey(e, taskId) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addComment(taskId); } }
+
+function handleCommentTextKey(e, taskId, commentUid, el) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el.blur(); }
+    if (e.key === 'Escape') {
+        const task = currentTasks.find(t => String(t.id) === String(taskId));
+        const c = task && task.comments ? task.comments.find(x => x.uid === commentUid) : null;
+        if (c) el.innerHTML = c.text || '';
+        el.blur();
+    }
+}
+
+function toggleCommentDeadlineInput(taskId) {
+    const row = document.getElementById(`c-dl-row-${taskId}`);
+    const btn = document.getElementById(`clock-btn-${taskId}`);
+    if (!row) return;
+    const isOpen = row.classList.toggle('show');
+    btn.classList.toggle('active', isOpen);
+}
 
 function clearCommentDeadline(taskId, commentUid) {
     const task = currentTasks.find(t => String(t.id) === String(taskId));
@@ -432,7 +787,30 @@ function updateCommentText(taskId, commentUid, el) {
     apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'edit_text', comment_uid: commentUid, comment_text: newHtml });
 }
 
-function addTask() { /* ... */ }
+function addTask() {
+    const t = document.getElementById('title');
+    const d = document.getElementById('desc');
+    const dl = document.getElementById('deadline');
+    const c = document.getElementById('taskColor').value || PALETTE_COLORS[0];
+    if (!t.innerHTML.trim()) return alert('Заполните заголовок!');
+    const initialStatus = `${c}|0|`;
+    const payload = { title: t.innerHTML, description: d.innerHTML, deadline: dl.value, status: initialStatus };
+    t.innerHTML = ''; d.innerHTML = ''; dl.value = '';
+    document.querySelector('.create-panel .native-dt-replacement').value = '';
+    initSidebarPalette();
+
+    apiCall('POST', payload).then(res => {
+        if (res && res.id) {
+            currentTasks.unshift({
+                id: res.id, title: payload.title, description: payload.description,
+                deadline: payload.deadline ? payload.deadline.replace('T', ' ') + ':00' : null,
+                status: payload.status, comments: []
+            });
+            sortAndRenderTasks();
+        }
+    }).catch(err => console.error(err));
+}
+
 function addComment(taskId) {
     const input = document.getElementById(`c-input-${taskId}`);
     if (!input) return;
@@ -475,6 +853,7 @@ function addComment(taskId) {
 }
 
 function formatNowPretty() { const d = new Date(); const pad = n => String(n).padStart(2, '0'); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+
 function deleteComment(taskId, commentUid) {
     if (!confirm('Удалить комментарий?')) return;
     const task = currentTasks.find(t => String(t.id) === String(taskId));
@@ -485,7 +864,13 @@ function deleteComment(taskId, commentUid) {
     apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'delete', comment_uid: commentUid });
 }
 
-function updateTaskInline(id, el, field) { /* ... */ }
+function updateTaskInline(id, el, field) {
+    const task = currentTasks.find(t => String(t.id) === String(id)); if (!task) return;
+    let val = el.innerHTML;
+    if (field === 'title' && !el.innerText.trim()) { el.innerHTML = task.title; return alert('Заголовок пуст!'); }
+    task[field] = val;
+    apiWrite(id, 'PUT', { id: task.id, [field]: val });
+}
 
 function updateTaskDeadlineInline(id, val) {
     const task = currentTasks.find(t => String(t.id) === String(id)); if (!task) return;
@@ -518,14 +903,140 @@ function deleteTask(id) {
     apiWrite(id, 'DELETE', { id: id }).catch(err => console.error(err));
 }
 
-function exportToExcel() { /* ... */ }
+function exportToExcel() {
+    let csvContent = "\uFEFFID;Название;Описание;Дедлайн;Чекбокс;Статус-Текст;Комментарии\n";
+    currentTasks.forEach(task => {
+        let commTexts = [];
+        if (task.comments) task.comments.forEach(c => {
+            const t = c.text ? c.text.replace(/<[^>]*>/g, '') : '';
+            const a = c.audio ? '[аудио]' : '';
+            const dl = c.deadline ? `[напоминание: ${c.deadline}]` : '';
+            commTexts.push(`[${c.time}] ${t} ${a} ${dl}`.trim());
+        });
+        let cleanTitle = (task.title || "").replace(/<[^>]*>/g, '');
+        let cleanDesc = (task.description || "").replace(/<[^>]*>/g, '');
+        const state = parseTaskStatus(task.status);
+        csvContent += `${task.id};"${cleanTitle.replace(/"/g, '""')}";"${cleanDesc.replace(/"/g, '""')}";"${task.deadline || ""}";"${state.checked ? "Выбрано" : "Нет"}";"${state.label.replace(/"/g, '""')}";"${commTexts.join(" | ").replace(/"/g, '""')}"\n`;
+    });
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.setAttribute("download", "task_list.csv");
+    document.body.appendChild(link); link.click(); document.body.removeChild(link);
+}
 
 /* Голос и Аудио */
 let speechRec = null, speechTaskId = null;
-function toggleSpeechToText(taskId) { /* ... */ }
+function toggleSpeechToText(taskId) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { alert('Ваш браузер не поддерживает распознавание речи.'); return; }
+    const btn = document.getElementById(`mic-btn-${taskId}`);
+    const input = document.getElementById(`c-input-${taskId}`);
+
+    if (speechRec && speechTaskId === taskId) { try { speechRec.stop(); } catch (e) {} return; }
+    if (speechRec) { try { speechRec.stop(); } catch (e) {} }
+
+    speechRec = new SR();
+    speechRec.lang = 'ru-RU';
+    speechRec.interimResults = false;
+    speechRec.continuous = false;
+    speechRec.onresult = (e) => {
+        let txt = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) txt += e.results[i][0].transcript;
+        if (input) input.innerText = (input.innerText ? input.innerText + ' ' : '') + txt.trim();
+    };
+    speechRec.onerror = (e) => console.warn('Speech error', e.error);
+    speechRec.onend = () => { speechRec = null; speechTaskId = null; if (btn) btn.classList.remove('active'); };
+    speechTaskId = taskId;
+    btn.classList.add('active');
+    speechRec.start();
+}
+
 const MAX_AUDIO_MS = 15000; const audioStates = {};
-async function toggleAudioRecord(taskId) { /* ... */ }
-function addAudioComment(taskId, base64) { /* ... */ }
+async function toggleAudioRecord(taskId) {
+    const btn = document.getElementById(`rec-btn-${taskId}`);
+    const form = btn.parentElement;
+    const state = audioStates[taskId];
+
+    if (state && state.recorder && state.recorder.state === 'recording') { try { state.recorder.stop(); } catch (e) {} return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { alert('Микрофон недоступен.'); return; }
+
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (e) { alert('Не удалось получить доступ к микрофону: ' + e.message); return; }
+
+    const chunks = [];
+    const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+    const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    audioStates[taskId] = { recorder, chunks, timer: null, timerEl: null };
+
+    const timerEl = document.createElement('span');
+    timerEl.className = 'rec-timer';
+    timerEl.textContent = '0:00';
+    form.insertBefore(timerEl, btn);
+    audioStates[taskId].timerEl = timerEl;
+
+    const startTime = Date.now();
+    audioStates[taskId].timer = setInterval(() => {
+        const elapsed = Date.now() - startTime;
+        const s = Math.floor(elapsed / 1000);
+        timerEl.textContent = `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+        if (elapsed >= MAX_AUDIO_MS) { try { recorder.stop(); } catch (e) {} }
+    }, 200);
+
+    recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+    recorder.onstop = () => {
+        clearInterval(audioStates[taskId].timer);
+        if (timerEl && timerEl.parentElement) timerEl.remove();
+        btn.classList.remove('active');
+        stream.getTracks().forEach(t => t.stop());
+
+        const blob = new Blob(chunks, { type: mime || 'audio/webm' });
+        if (blob.size === 0) return;
+        const reader = new FileReader();
+        reader.onloadend = () => { addAudioComment(taskId, String(reader.result).split(',')[1]); };
+        reader.readAsDataURL(blob);
+    };
+    btn.classList.add('active');
+    recorder.start();
+}
+
+function addAudioComment(taskId, base64) {
+    const task = currentTasks.find(t => String(t.id) === String(taskId));
+    if (!task) return;
+    task.comments = task.comments || [];
+    const tempUid = 'tmp-' + Date.now();
+    const timeStr = formatNowPretty();
+
+    let commentDeadline = null;
+    const dlInput = document.getElementById(`c-dl-${taskId}`);
+    if (dlInput && dlInput.value) {
+        commentDeadline = dlInput.value.length === 16 ? dlInput.value + ':00' : dlInput.value;
+        dlInput.value = '';
+        const textInput = document.getElementById(`c-dl-text-${taskId}`);
+        if (textInput) textInput.value = '';
+        const row = document.getElementById(`c-dl-row-${taskId}`);
+        const btn = document.getElementById(`clock-btn-${taskId}`);
+        if (row) row.classList.remove('show');
+        if (btn) btn.classList.remove('active');
+    }
+
+    const tempComment = { id: -Date.now(), uid: tempUid, text: '', time: timeStr, audio: base64, deadline: commentDeadline };
+    task.comments.push(tempComment);
+
+    const card = cardEl(taskId);
+    if (card) {
+        const list = card.querySelector('.comments-list');
+        if (list) {
+            const wrapper = document.createElement('div');
+            wrapper.innerHTML = commentItemHtml(taskId, tempComment, new Date());
+            list.appendChild(wrapper.firstElementChild);
+        }
+        updateCardOverdueState(taskId);
+    }
+
+    apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'add', comment_text: '', comment_audio: base64, comment_deadline: commentDeadline });
+}
 
 /* Старт */
 (async function boot() {
