@@ -111,7 +111,6 @@ function askForSpreadsheetId() {
         const input = document.getElementById('ssIdInput');
         const err = document.getElementById('ssError');
         const btn = document.getElementById('ssSave');
-        
         modal.style.display = 'flex';
         input.focus();
 
@@ -139,7 +138,6 @@ function askForSpreadsheetId() {
                 btn.disabled = false;
             }
         }
-        
         btn.onclick = attempt;
         input.onkeydown = (ev) => { if (ev.key === 'Enter') attempt(); };
     });
@@ -205,16 +203,13 @@ async function loadPeriods() {
         const data = await apiCall('GET_PERIODS');
         periods = Array.isArray(data) ? data : [];
     } catch (e) {
-        console.error('loadPeriods network error:', e);
         periods = [];
     }
     renderPeriods();
     renderCalendar();
 }
 
-function savePeriodsToServer() {
-    return apiCallBg('PUT_PERIODS', { periods: periods });
-}
+function savePeriodsToServer() { return apiCallBg('PUT_PERIODS', { periods: periods }); }
 
 function initPeriodPalette() {
     const container = document.getElementById('periodPalette');
@@ -273,14 +268,8 @@ function renderPeriods() {
     });
 }
 
-function calPrevMonth() {
-    calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; }
-    renderCalendar();
-}
-function calNextMonth() {
-    calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; }
-    renderCalendar();
-}
+function calPrevMonth() { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderCalendar(); }
+function calNextMonth() { calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; } renderCalendar(); }
 
 function renderCalendar() {
     const grid = document.getElementById('calendarGrid');
@@ -325,9 +314,7 @@ function renderCalendar() {
         const tooltipParts = [];
         if (tasksForDay.length) tooltipParts.push('Задачи:\n• ' + tasksForDay.join('\n• '));
         if (dayPeriods.length) tooltipParts.push('Периоды:\n• ' + dayPeriods.map(p => p.label).join('\n• '));
-        const titleAttr = tooltipParts.length
-            ? ` title="${tooltipParts.join('\n\n').replace(/"/g, '&quot;')}"`
-            : '';
+        const titleAttr = tooltipParts.length ? ` title="${tooltipParts.join('\n\n').replace(/"/g, '&quot;')}"` : '';
 
         let fillStyle = '';
         let fillLayer = '';
@@ -364,8 +351,9 @@ function initCalendar() {
 function mergeComments(localComments, serverComments) {
     const local = Array.isArray(localComments) ? localComments : [];
     const server = Array.isArray(serverComments) ? serverComments : [];
-    const serverKeys = new Set(server.map(c => `${c.time}||${c.text || ''}||${c.audio || ''}`));
-    const pendingLocal = local.filter(c => c.id < 0 && !serverKeys.has(`${c.time}||${c.text || ''}||${c.audio || ''}`));
+    const serverUids = new Set(server.map(c => c.uid));
+    // Оставляем локальные комменты, которых нет на сервере, и у которых id < 0 (временные)
+    const pendingLocal = local.filter(c => c.id < 0 && !serverUids.has(c.uid));
     return server.concat(pendingLocal);
 }
 
@@ -515,36 +503,36 @@ function commentItemHtml(taskId, c, now) {
     const cDl = parseCommentDeadline(c.deadline);
     const cOverdue = cDl && cDl < now;
     let inner = `<div class="comment-content">`;
-    // Вставляем как HTML, чтобы сохранить форматирование
+    // Используем UID вместо id для надежности
     inner += `<span class="comment-text" contenteditable="true"
-                onblur="updateCommentText(${taskId}, ${c.id}, this)"
-                onkeydown="handleCommentTextKey(event, ${taskId}, ${c.id}, this)"
+                onblur="updateCommentText('${taskId}', '${c.uid}', this)"
+                onkeydown="handleCommentTextKey(event, '${taskId}', '${c.uid}', this)"
               >${c.text || ''}</span>`;
     inner += `<div class="comment-meta-row">`;
     inner += `<span class="comment-time">${c.time}</span>`;
     if (c.deadline) {
         inner += `<span class="comment-deadline-wrap">
-            <span class="comment-deadline ${cOverdue ? 'overdue' : ''}" data-cdl="${c.id}"
+            <span class="comment-deadline ${cOverdue ? 'overdue' : ''}" data-cdl="${c.uid}"
                 title="Нажмите, чтобы изменить напоминание"
-                onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${c.id}, this)"
+                onclick="event.stopPropagation();startEditCommentDeadline('${taskId}', '${c.uid}', this)"
             >⏰ ${formatCommentDeadlineShort(c.deadline)}</span>
             <button class="comment-deadline-clear" title="Убрать напоминание"
-                onclick="event.stopPropagation();clearCommentDeadline(${taskId}, ${c.id})">✕</button>
+                onclick="event.stopPropagation();clearCommentDeadline('${taskId}', '${c.uid}')">✕</button>
         </span>`;
     } else {
         inner += `<span class="comment-deadline-wrap">
-            <span class="comment-deadline ${cOverdue ? 'overdue' : ''}" data-cdl="${c.id}"
+            <span class="comment-deadline ${cOverdue ? 'overdue' : ''}" data-cdl="${c.uid}"
                 title="Добавить напоминание" style="opacity:.7"
-                onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${c.id}, this)"
+                onclick="event.stopPropagation();startEditCommentDeadline('${taskId}', '${c.uid}', this)"
             >⏰ + напоминание</span>
         </span>`;
     }
     inner += `</div>`;
     if (c.audio) inner += `<audio controls src="data:audio/webm;base64,${c.audio}" style="height:28px;max-width:220px;margin-top:4px;"></audio>`;
     inner += `</div>`;
-    return `<div class="comment-item ${cOverdue ? 'overdue' : ''}" data-comment-id="${c.id}">
+    return `<div class="comment-item ${cOverdue ? 'overdue' : ''}" data-comment-uid="${c.uid}">
         ${inner}
-        <button class="btn-comment-del" onclick="event.stopPropagation();deleteComment(${taskId}, ${c.id})">✕</button>
+        <button class="btn-comment-del" onclick="event.stopPropagation();deleteComment('${taskId}', '${c.uid}')">✕</button>
     </div>`;
 }
 
@@ -560,7 +548,7 @@ function renderTasks() {
 
     if (activeInput && activeInput.classList.contains('comment-input')) {
         savedInputTaskId = parseInt(activeInput.id.replace('c-input-', ''));
-        savedCommentText = activeInput.innerHTML; // Сохраняем HTML
+        savedCommentText = activeInput.innerHTML;
     }
 
     const container = document.getElementById('taskList');
@@ -667,7 +655,7 @@ function renderTasks() {
         if (savedInputTaskId === task.id) {
             const restoredInput = document.getElementById(`c-input-${task.id}`);
             if (restoredInput) {
-                restoredInput.innerHTML = savedCommentText; restoredInput.focus(); // Восстанавливаем HTML
+                restoredInput.innerHTML = savedCommentText; restoredInput.focus();
                 const range = document.createRange(); const sel = window.getSelection();
                 range.selectNodeContents(restoredInput); range.collapse(false);
                 sel.removeAllRanges(); sel.addRange(range);
@@ -704,7 +692,7 @@ function switchTab(tab) {
     document.getElementById('tab-active').classList.toggle('active', tab === 'active');
     document.getElementById('tab-archive').classList.toggle('active', tab === 'archive');
     activeTaskId = null; 
-    sortAndRenderTasks(); // Пересортировка при переключении
+    sortAndRenderTasks();
 }
 
 function restoreTask(id) {
@@ -906,12 +894,12 @@ function renderCustomPicker() {
     }, 0);
 }
 
-function startEditCommentDeadline(taskId, commentId, badgeEl) {
+function startEditCommentDeadline(taskId, commentUid, badgeEl) {
     document.querySelectorAll('.comment-deadline-input').forEach(inp => {
         if (inp.dataset.temp === '1') inp.remove();
     });
     const task = currentTasks.find(t => String(t.id) === String(taskId));
-    const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
+    const c = task && task.comments ? task.comments.find(x => x.uid === commentUid) : null;
     if (!c) return;
 
     const tempId = `temp-dl-${Date.now()}`;
@@ -937,9 +925,9 @@ function startEditCommentDeadline(taskId, commentId, badgeEl) {
         const newVal = hiddenInput.value;
         const newDeadline = newVal ? (newVal.length === 16 ? newVal + ':00' : newVal) : null;
         c.deadline = newDeadline;
-        updateCommentDom(taskId, commentId);
+        updateCommentDom(taskId, commentUid);
         apiWrite(taskId, 'PUT', {
-            id: taskId, comment_action: 'set_deadline', comment_id: commentId, comment_deadline: newDeadline
+            id: taskId, comment_action: 'set_deadline', comment_uid: commentUid, comment_deadline: newDeadline
         });
         hiddenInput.remove();
         trigger.remove();
@@ -1012,8 +1000,8 @@ function openPalettePortal(ev, taskId) {
    Обновление DOM
    ============================================================ */
 function cardEl(taskId) { return document.querySelector(`.task-card[data-task-id="${taskId}"]`); }
-function commentEl(taskId, commentId) {
-    const card = cardEl(taskId); return card ? card.querySelector(`.comment-item[data-comment-id="${commentId}"]`) : null;
+function commentEl(taskId, commentUid) {
+    const card = cardEl(taskId); return card ? card.querySelector(`.comment-item[data-comment-uid="${commentUid}"]`) : null;
 }
 
 function setStatusCircle(taskId, checked) {
@@ -1036,11 +1024,11 @@ function updateCardOverdueState(taskId) {
     updateScrollDownHint();
 }
 
-function updateCommentDom(taskId, commentId) {
+function updateCommentDom(taskId, commentUid) {
     const task = currentTasks.find(t => String(t.id) === String(taskId));
     if (!task || !task.comments) return;
-    const c = task.comments.find(x => String(x.id) === String(commentId));
-    const el = commentEl(taskId, commentId);
+    const c = task.comments.find(x => x.uid === commentUid);
+    const el = commentEl(taskId, commentUid);
     if (!c || !el) return;
 
     const now = new Date();
@@ -1059,18 +1047,18 @@ function updateCommentDom(taskId, commentId) {
         let html = `<div class="comment-meta-row"><span class="comment-time">${c.time}</span>`;
         if (c.deadline) {
             html += `<span class="comment-deadline-wrap">
-                <span class="comment-deadline ${cOverdue ? 'overdue' : ''}" data-cdl="${c.id}"
+                <span class="comment-deadline ${cOverdue ? 'overdue' : ''}" data-cdl="${c.uid}"
                     title="Нажмите, чтобы изменить напоминание"
-                    onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${commentId}, this)"
+                    onclick="event.stopPropagation();startEditCommentDeadline('${taskId}', '${commentUid}', this)"
                 >⏰ ${formatCommentDeadlineShort(c.deadline)}</span>
                 <button class="comment-deadline-clear" title="Убрать напоминание"
-                    onclick="event.stopPropagation();clearCommentDeadline(${taskId}, ${commentId})">✕</button>
+                    onclick="event.stopPropagation();clearCommentDeadline('${taskId}', '${commentUid}')">✕</button>
             </span>`;
         } else {
             html += `<span class="comment-deadline-wrap">
-                <span class="comment-deadline" data-cdl="${c.id}"
+                <span class="comment-deadline" data-cdl="${c.uid}"
                     title="Добавить напоминание" style="opacity:.7"
-                    onclick="event.stopPropagation();startEditCommentDeadline(${taskId}, ${commentId}, this)"
+                    onclick="event.stopPropagation();startEditCommentDeadline('${taskId}', '${commentUid}', this)"
                 >⏰ + напоминание</span>
             </span>`;
         }
@@ -1115,11 +1103,11 @@ function updateTaskLabelInline(id, el) {
 
 function handleCommentKey(e, taskId) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addComment(taskId); } }
 
-function handleCommentTextKey(e, taskId, commentId, el) {
+function handleCommentTextKey(e, taskId, commentUid, el) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el.blur(); }
     if (e.key === 'Escape') {
         const task = currentTasks.find(t => String(t.id) === String(taskId));
-        const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
+        const c = task && task.comments ? task.comments.find(x => x.uid === commentUid) : null;
         if (c) el.innerHTML = c.text || '';
         el.blur();
     }
@@ -1133,25 +1121,24 @@ function toggleCommentDeadlineInput(taskId) {
     btn.classList.toggle('active', isOpen);
 }
 
-function clearCommentDeadline(taskId, commentId) {
+function clearCommentDeadline(taskId, commentUid) {
     const task = currentTasks.find(t => String(t.id) === String(taskId));
-    const c = task && task.comments ? task.comments.find(x => String(x.id) === String(commentId)) : null;
+    const c = task && task.comments ? task.comments.find(x => x.uid === commentUid) : null;
     if (!c) return;
     c.deadline = null;
-    updateCommentDom(taskId, commentId);
-    apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'set_deadline', comment_id: commentId, comment_deadline: null });
+    updateCommentDom(taskId, commentUid);
+    apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'set_deadline', comment_uid: commentUid, comment_deadline: null });
 }
 
-function updateCommentText(taskId, commentId, el) {
+function updateCommentText(taskId, commentUid, el) {
     const task = currentTasks.find(t => String(t.id) === String(taskId));
     if (!task || !task.comments) return;
-    const c = task.comments.find(x => String(x.id) === String(commentId));
+    const c = task.comments.find(x => x.uid === commentUid);
     if (!c) return;
 
     let newHtml = el.innerHTML.replace(/\r\n?/g, '\n').trim();
     if (newHtml === (c.text || '')) return;
     
-    // Очистка от script и потенциально опасных атрибутов (базовая)
     newHtml = newHtml.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
                      .replace(/ on\w+="[^"]*"/gi, '')
                      .replace(/ on\w+='[^']*'/gi, '');
@@ -1160,10 +1147,7 @@ function updateCommentText(taskId, commentId, el) {
     
     c.text = newHtml;
     apiWrite(taskId, 'PUT', { 
-        id: taskId, 
-        comment_action: 'edit_text', 
-        comment_id: commentId, 
-        comment_text: newHtml 
+        id: taskId, comment_action: 'edit_text', comment_uid: commentUid, comment_text: newHtml 
     });
 }
 
@@ -1194,7 +1178,7 @@ function addTask() {
 function addComment(taskId) {
     const input = document.getElementById(`c-input-${taskId}`);
     if (!input) return;
-    const text = input.innerHTML.trim(); // Сохраняем HTML
+    const text = input.innerHTML.trim();
     if (!text) return;
     input.innerHTML = '';
 
@@ -1214,9 +1198,9 @@ function addComment(taskId) {
     const task = currentTasks.find(t => String(t.id) === String(taskId));
     if (!task) return;
     task.comments = task.comments || [];
-    const tempId = -Date.now();
+    const tempUid = 'tmp-' + Date.now();
     const timeStr = formatNowPretty();
-    const tempComment = { id: tempId, text: text, time: timeStr, deadline: commentDeadline };
+    const tempComment = { id: -Date.now(), uid: tempUid, text: text, time: timeStr, deadline: commentDeadline };
     task.comments.push(tempComment);
 
     const card = cardEl(taskId);
@@ -1239,14 +1223,14 @@ function formatNowPretty() {
     return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function deleteComment(taskId, commentId) {
+function deleteComment(taskId, commentUid) {
     if (!confirm('Удалить комментарий?')) return;
     const task = currentTasks.find(t => String(t.id) === String(taskId));
-    if (task && task.comments) task.comments = task.comments.filter(c => String(c.id) !== String(commentId));
-    const el = commentEl(taskId, commentId);
+    if (task && task.comments) task.comments = task.comments.filter(c => c.uid !== commentUid);
+    const el = commentEl(taskId, commentUid);
     if (el) el.remove();
     updateCardOverdueState(taskId);
-    apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'delete', comment_id: commentId });
+    apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'delete', comment_uid: commentUid });
 }
 
 function updateTaskInline(id, el, field) {
@@ -1281,7 +1265,6 @@ function updateTaskDeadlineInline(id, val) {
 
     apiWrite(id, 'PUT', { id: task.id, deadline: formatted })
         .then(() => {
-            // Блокируем автообновление и сортировку до окончания записи
             if (pendingWrites === 0) {
                 if (String(activeTaskId) !== String(id)) sortAndRenderTasks();
             }
@@ -1406,7 +1389,7 @@ function addAudioComment(taskId, base64) {
     const task = currentTasks.find(t => String(t.id) === String(taskId));
     if (!task) return;
     task.comments = task.comments || [];
-    const tempId = -Date.now();
+    const tempUid = 'tmp-' + Date.now();
     const timeStr = formatNowPretty();
 
     let commentDeadline = null;
@@ -1422,7 +1405,7 @@ function addAudioComment(taskId, base64) {
         if (btn) btn.classList.remove('active');
     }
 
-    const tempComment = { id: tempId, text: '', time: timeStr, audio: base64, deadline: commentDeadline };
+    const tempComment = { id: -Date.now(), uid: tempUid, text: '', time: timeStr, audio: base64, deadline: commentDeadline };
     task.comments.push(tempComment);
 
     const card = cardEl(taskId);
@@ -1455,9 +1438,8 @@ function addAudioComment(taskId, base64) {
         if (document.visibilityState !== 'visible') return;
         const ae = document.activeElement;
         if (ae && (ae.isContentEditable || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
-        if (pendingWrites > 0) return;
-        // Блокируем автообновление, если открыта задача или пикер
-        if (activeTaskId !== null || cpState !== null) return;
+        // Блокируем любые фоновые обновления, если есть незавершенные записи или открыт пикер
+        if (pendingWrites > 0 || cpState !== null) return;
         if (Date.now() - lastPoll < 60000) return;
         lastPoll = Date.now();
         loadTasks();
