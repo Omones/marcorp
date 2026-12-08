@@ -6,11 +6,11 @@
 
   var API = '', CHAT_NAME = '';
 
-  /* --- 1. перехват адреса и имени (ставится до кода чата) --- */
+  /* --- 1. перехват адреса и имени --- */
   function grabUrl(u) {
     try {
       var s = String(typeof u === 'string' ? u : (u && u.url) || '');
-      if (s.indexOf('script.google.') > -1) API = s.split('?')[0];
+      if (s.indexOf('script.google.') > -1 && s.indexOf('/exec') > -1) API = s.split('?')[0];
     } catch (e) {}
   }
   function grabBody(b) {
@@ -28,27 +28,69 @@
   XMLHttpRequest.prototype.open = function (m, u) { grabUrl(u); return _open.apply(this, arguments); };
   XMLHttpRequest.prototype.send = function (b) { grabBody(b); return _send.apply(this, arguments); };
 
-  /* --- 2. helpers --- */
-  function $(s) { return document.querySelector(s); }
-  function post(p) {
-    if (!API) { toast('Сначала войдите в чат по ключу'); return Promise.reject(new Error('no api')); }
-    return fetch(API, { method: 'POST', body: new URLSearchParams(p) }).then(function (r) { return r.json(); });
+  /* запасной путь: ищем адрес в журнале сетевых запросов браузера */
+  function detectApi() {
+    if (API) return API;
+    try {
+      var es = performance.getEntriesByType('resource');
+      for (var i = es.length - 1; i >= 0; i--) {
+        var n = es[i].name || '';
+        if (n.indexOf('script.google.') > -1 && n.indexOf('/exec') > -1) { API = n.split('?')[0]; break; }
+      }
+    } catch (e) {}
+    return API;
   }
+
+  /* --- 2. запросы (FormData — как в рабочем коде чата) --- */
+  function $(s) { return document.querySelector(s); }
+
+  function parseReply(res) {
+    return res.text().then(function (t) {
+      try { return JSON.parse(t); }
+      catch (e) {
+        var plain = t.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+        throw new Error('Сервер вернул не JSON (HTTP ' + res.status + '). ' + (plain || 'пустой ответ'));
+      }
+    });
+  }
+  function explain(err) {
+    var m = (err && err.message) ? err.message : String(err);
+    if (/Failed to fetch|NetworkError|Load failed/i.test(m))
+      m += ' — проверьте, что скрипт переопубликован новой версией и доступ стоит «Все»';
+    return m;
+  }
+  function post(p) {
+    var url = detectApi();
+    if (!url) return Promise.reject(new Error('Адрес канала не перехвачен — сначала войдите по ключу'));
+    var fd = new FormData();
+    Object.keys(p).forEach(function (k) { fd.append(k, p[k]); });
+    return fetch(url, { method: 'POST', body: fd }).then(parseReply);
+  }
+  function getJson(query) {
+    var url = detectApi();
+    if (!url) return Promise.reject(new Error('Адрес канала не перехвачен'));
+    return fetch(url + query, { cache: 'no-store' }).then(parseReply);
+  }
+
   function whenApi(cb, n) {
     n = n || 0;
-    if (API) return cb();
+    if (detectApi()) return cb();
     if (n < 60) setTimeout(function () { whenApi(cb, n + 1); }, 500);
   }
   function toast(msg) {
     var t = document.createElement('div');
     t.className = 'ms-toast'; t.textContent = msg;
     document.body.appendChild(t);
-    setTimeout(function () { t.remove(); }, 4500);
+    setTimeout(function () { t.remove(); }, 5000);
   }
   function currentKey() {
     var h = (location.hash || '').replace(/\D/g, '');
     if (h.length >= 6) return h;
-    return API.replace(/\D/g, '');
+    try {
+      var s = sessionStorage.getItem('chat_puzzle_digits') || '';
+      if (/^\d{6,20}$/.test(s)) return s;
+    } catch (e) {}
+    return detectApi().replace(/\D/g, '');
   }
   function myNick() { return localStorage.getItem('msNick') || CHAT_NAME || ''; }
 
@@ -70,7 +112,7 @@
       '.ms-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}' +
       '.ms-row button{padding:8px 14px;border:0;border-radius:6px;background:#2b6cb0;color:#fff;cursor:pointer}' +
       '.ms-row button.ms-gray{background:#e2e8f0;color:#222}' +
-      '#msMsg{margin-top:10px;font-size:13px}' +
+      '#msMsg{margin-top:10px;font-size:13px;word-break:break-word}' +
       '.ms-u{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #eee}' +
       '.ms-u b{flex:1}.ms-u small{color:#999}' +
       '.ms-u button{padding:5px 10px;border:0;border-radius:6px;background:#e2e8f0;color:#222;cursor:pointer;font-size:12px}' +
@@ -94,7 +136,8 @@
           '<label>Email<input id="msEmail" type="email" placeholder="you@mail.ru"></label>' +
           '<label>Ник для @упоминаний<input id="msNick" type="text" placeholder="например, ivan"></label>' +
           '<label class="ms-chk"><input id="msAll" type="checkbox"> уведомлять обо всех новых сообщениях</label>' +
-          '<p class="ms-hint">Упоминания через @ник приходят всегда. Ник должен совпадать с вашим именем в чате.</p>' +
+          '<p class="ms-hint">Подписка включается сразу, письмо подтверждения не требуется. ' +
+          'Упоминания через @ник приходят всегда. Ник должен совпадать с вашим именем в чате.</p>' +
           '<div class="ms-row"><button id="msSave" type="button">Подписаться</button>' +
           '<button id="msOff" type="button" class="ms-gray">Отключить</button>' +
           '<button class="ms-gray ms-close" type="button">Закрыть</button></div>' +
@@ -118,7 +161,7 @@
       if (!confirm('Пригласить @' + m.dataset.nick + ' в чат по email?')) return;
       post({ action: 'invite', to: m.dataset.nick, from: myNick() || 'Гость' })
         .then(function (r) { toast(r.status === 'success' ? '✔ Приглашение отправлено' : '⚠ ' + r.error); })
-        .catch(function () {});
+        .catch(function (err) { toast('⚠ ' + explain(err)); });
     });
 
     mount(); refresh(); handleActionLink();
@@ -153,9 +196,10 @@
   function refresh() {
     var b = $('#msSubBtn'), u = $('#msUsersBtn');
     if (!b || !u) return;
-    b.disabled = u.disabled = !API;
+    var ready = !!detectApi();
+    b.disabled = u.disabled = !ready;
     b.textContent = localStorage.getItem('msMail') ? '🔔 Уведомления: @' + myNick() : '🔔 Уведомлять меня на email';
-    b.title = u.title = API ? '' : 'Сначала войдите в чат по ключу';
+    b.title = u.title = ready ? '' : 'Сначала войдите в чат по ключу';
   }
   function open(tab) {
     $('#msOverlay').hidden = false;
@@ -175,15 +219,15 @@
     msg.textContent = 'Отправка…';
     post({ action: 'subscribe', email: email, nick: nick, all: all, key: currentKey() })
       .then(function (r) {
-        if (r.status !== 'success') { msg.textContent = '⚠ ' + r.error; return; }
+        if (r.status !== 'success') { msg.textContent = '⚠ ' + (r.error || 'Неизвестный ответ сервера'); return; }
         localStorage.setItem('msMail', email);
         localStorage.setItem('msNick', nick);
         localStorage.setItem('msAll', all);
         localStorage.setItem('msToken', r.token || '');
         refresh();
-        msg.textContent = r.needConfirm ? '✉️ Письмо со ссылкой подтверждения отправлено на ' + email : '✔ Готово!';
+        msg.textContent = '✔ Готово! Уведомления включены для @' + nick;
       })
-      .catch(function () { msg.textContent = '⚠ Ошибка сети'; });
+      .catch(function (err) { msg.textContent = '⚠ ' + explain(err); console.error('subscribe:', err); });
   }
   function off() {
     var token = localStorage.getItem('msToken'), msg = $('#msMsg');
@@ -198,8 +242,7 @@
   function loadUsers() {
     var box = $('#msList');
     box.textContent = 'Загрузка…';
-    if (!API) { box.textContent = 'Сначала войдите в чат по ключу'; return; }
-    fetch(API + '?action=users').then(function (r) { return r.json(); }).then(function (r) {
+    getJson('?action=users').then(function (r) {
       if (!r.users || !r.users.length) { box.textContent = 'Пока никто не зарегистрирован.'; return; }
       box.innerHTML = '';
       r.users.forEach(function (u) {
@@ -214,12 +257,12 @@
           post({ action: 'invite', to: u.nick, from: myNick() || 'Гость' }).then(function (res) {
             inv.textContent = res.status === 'success' ? '✔' : '⚠';
             if (res.error) toast(res.error);
-          }).catch(function () { inv.textContent = '⚠'; });
+          }).catch(function (err) { inv.textContent = '⚠'; toast(explain(err)); });
         };
         row.appendChild(name); row.appendChild(mail); row.appendChild(at); row.appendChild(inv);
         box.appendChild(row);
       });
-    }).catch(function () { box.textContent = '⚠ Не удалось загрузить список'; });
+    }).catch(function (err) { box.textContent = '⚠ ' + explain(err); });
   }
 
   function msgInput() {
@@ -280,7 +323,7 @@
     });
   }
 
-  /* --- 5. ссылки подтверждения/отписки из писем --- */
+  /* --- 5. ссылки отписки из писем --- */
   function handleActionLink() {
     var q = new URLSearchParams(location.search), a = q.get('a'), t = q.get('t');
     if (!a || !t) return;
@@ -288,9 +331,12 @@
     whenApi(function () {
       post({ action: a, token: t }).then(function (r) {
         toast(r.status === 'success'
-          ? (a === 'confirm' ? '✔ Подписка подтверждена' : '✔ Вы отписались')
+          ? (a === 'unsubscribe' ? '✔ Вы отписались' : '✔ Подписка активна')
           : '⚠ ' + (r.error || 'Ссылка недействительна'));
-      }).catch(function () {});
+        if (r.status === 'success' && a === 'unsubscribe') {
+          localStorage.removeItem('msMail'); localStorage.removeItem('msToken'); refresh();
+        }
+      }).catch(function (err) { toast('⚠ ' + explain(err)); });
     });
   }
 
