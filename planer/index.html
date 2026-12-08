@@ -171,13 +171,26 @@
             transition: opacity 0.2s;
         }
         button:hover { opacity: 0.9; }
+        
         .toolbar {
             display: flex; justify-content: space-between; align-items: center;
             margin-bottom: 10px; background: var(--card); padding: 10px 15px;
             border-radius: 6px; border: 1px solid var(--border); flex-wrap: wrap; gap: 8px;
         }
+        .toolbar-left { display: flex; align-items: center; gap: 15px; }
         .toolbar h2 { margin: 0; }
         .toolbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+        .tab-switch {
+            display: flex; background: #131417; border: 1px solid var(--border); border-radius: 4px; overflow: hidden;
+        }
+        .tab-switch button {
+            background: transparent; color: var(--text-secondary); border: none;
+            padding: 6px 12px; font-size: 12px; border-radius: 0; cursor: pointer;
+            font-weight: normal; transition: background 0.2s, color 0.2s;
+        }
+        .tab-switch button.active { background: #2a2b30; color: var(--text); font-weight: bold; }
+
         .btn-excel { background: var(--excel-bg); padding: 8px 12px; font-size: 13px; }
         .btn-ghost {
             background: transparent; color: var(--text-secondary);
@@ -192,7 +205,7 @@
             gap: 6px; width: 100%; box-sizing: border-box; cursor: pointer;
             position: relative;
             color: var(--text);
-            transition: background-color .15s, color .15s, box-shadow .3s;
+            transition: background-color .15s, color .15s;
             will-change: transform;
         }
         .task-card.light-bg { color: #111; }
@@ -614,7 +627,13 @@
 
     <div class="main-content">
         <div class="toolbar">
-            <h2>🎯 Панель задач</h2>
+            <div class="toolbar-left">
+                <h2>🎯 Панель задач</h2>
+                <div class="tab-switch">
+                    <button id="tab-active" class="active" onclick="switchTab('active')">Активные</button>
+                    <button id="tab-archive" onclick="switchTab('archive')">Архив</button>
+                </div>
+            </div>
             <div class="toolbar-right">
                 <button class="btn-excel" onclick="exportToExcel()">Выгрузить в Excel</button>
                 <select id="sortSelect" onchange="sortAndRenderTasks()">
@@ -637,6 +656,8 @@ const STORAGE_KEY = 'planer_spreadsheet_id';
 
 let SPREADSHEET_ID = localStorage.getItem(STORAGE_KEY) || '';
 let currentTasks = [];
+let archivedTasks = [];
+let activeTab = 'active'; // 'active' | 'archive'
 let activeTaskId = null;
 let playedDeadlines = new Set();
 
@@ -1048,6 +1069,15 @@ async function loadTasks() {
             const lt = localById.get(String(st.id));
             return lt ? mergeTask(lt, st) : st;
         });
+
+        // Загружаем архив (если сервер вернул)
+        if (data.archive && Array.isArray(data.archive)) {
+            archivedTasks = data.archive;
+        } else {
+            // Если бекенд не поддерживает архив, можно показывать пустой массив (или мок)
+            archivedTasks = archivedTasks || [];
+        }
+
         sortAndRenderTasks();
     } catch (e) { console.error(e); }
 }
@@ -1070,9 +1100,14 @@ function getTaskSortDeadline(task) {
 }
 
 function sortAndRenderTasks() {
+    if (activeTab === 'archive') {
+        renderTasks();
+        return;
+    }
+
     const sortBy = document.getElementById('sortSelect').value;
 
-    // Запоминаем позицию активной задачи
+    // Запоминаем позицию активной задачи ДО сортировки
     const activeIndex = activeTaskId != null
         ? currentTasks.findIndex(t => String(t.id) === String(activeTaskId))
         : -1;
@@ -1097,7 +1132,7 @@ function sortAndRenderTasks() {
         return 0;
     });
 
-    // Возвращаем активную задачу на её прежнее место
+    // Возвращаем активную задачу на её прежнее место, чтобы она не прыгала
     if (activeIndex >= 0 && activeTaskId != null) {
         const activeTask = currentTasks.find(t => String(t.id) === String(activeTaskId));
         if (activeTask) {
@@ -1233,22 +1268,31 @@ function renderTasks() {
     }
 
     const container = document.getElementById('taskList');
+    const isArchive = activeTab === 'archive';
+    const sourceList = isArchive ? archivedTasks : currentTasks;
+
+    // --- FLIP Анимация: Запоминаем старые координаты перед перерисовкой ---
+    const oldRects = new Map();
+    document.querySelectorAll('.task-card').forEach(el => {
+        oldRects.set(el.dataset.taskId, el.getBoundingClientRect());
+    });
+
     container.innerHTML = '';
     const now = new Date(); let hasNewOverdue = false;
 
-    currentTasks.forEach(task => {
+    sourceList.forEach(task => {
         const card = document.createElement('div');
         card.dataset.taskId = task.id;
         const state = parseTaskStatus(task.status);
-        const isOverdue = task.deadline && new Date(task.deadline) < now;
-        const hasOverdueComment = taskHasOverdueComment(task);
+        const isOverdue = !isArchive && task.deadline && new Date(task.deadline) < now;
+        const hasOverdueComment = !isArchive && taskHasOverdueComment(task);
 
-        if ((isOverdue || hasOverdueComment) && !state.checked && !playedDeadlines.has(task.id)) {
+        if (!isArchive && (isOverdue || hasOverdueComment) && !state.checked && !playedDeadlines.has(task.id)) {
             hasNewOverdue = true; playedDeadlines.add(task.id);
         }
 
         let cardClass = 'task-card';
-        if (String(activeTaskId) === String(task.id)) cardClass += ' active';
+        if (String(activeTaskId) === String(task.id) && !isArchive) cardClass += ' active';
         if (isOverdue) cardClass += ' overdue';
         if (hasOverdueComment) cardClass += ' has-overdue-comment';
         if (isLightColor(state.color)) cardClass += ' light-bg';
@@ -1257,9 +1301,9 @@ function renderTasks() {
         card.style.borderColor = isOverdue ? 'var(--overdue-border)' : 'transparent';
 
         card.onclick = (e) => {
+            if (isArchive) return; // в архиве не открываем
             if (e.target.closest('.task-meta-right') || e.target.closest('.comments-section') || e.target.closest('.status-circle') || e.target.closest('.palette-dropdown')) return;
             if (card.classList.contains('active') && (e.target.closest('.editable-title') || e.target.closest('.editable-desc') || e.target.closest('.checkbox-custom-label'))) return;
-            
             const wasActive = card.classList.contains('active');
             
             if (!wasActive) { 
@@ -1282,43 +1326,56 @@ function renderTasks() {
 
         let paletteBtnHtml = `<button class="palette-summary" onclick="event.stopPropagation();openPalettePortal(event, ${task.id})">🎨</button>`;
 
-        card.innerHTML = `
-            <div class="task-row">
-                <div class="task-main-info">
-                    <div class="status-circle-container">
-                        <span class="status-circle ${state.checked ? 'checked' : ''}" onclick="event.stopPropagation();toggleTaskStatus(${task.id})"></span>
-                        <div class="checkbox-custom-label" contenteditable="true" placeholder="Статус..." onblur="updateTaskLabelInline(${task.id}, this)">${state.label}</div>
+        // Если архив — прячем всё лишнее, показываем только заголовок и кнопку восстановить
+        if (isArchive) {
+            card.innerHTML = `
+                <div class="task-row">
+                    <div class="task-main-info">
+                        <div class="editable-title" style="cursor:default;">${task.title}</div>
+                        <div class="editable-desc" style="cursor:default;">${task.description || ''}</div>
                     </div>
-                    <div class="editable-title" contenteditable="true" onblur="updateTaskInline(${task.id}, this, 'title')">${task.title}</div>
-                    <div class="editable-desc" contenteditable="true" onblur="updateTaskInline(${task.id}, this, 'description')">${task.description || ''}</div>
+                    <div class="task-meta-right">
+                        <button class="btn-ghost" onclick="event.stopPropagation();restoreTask(${task.id})" title="Восстановить">↩ Восстановить</button>
+                    </div>
                 </div>
-                <div class="task-meta-right">
-                    ${paletteBtnHtml}
-                    <!-- Триггер для карточки (с годом) -->
-                    <input type="text" readonly class="native-dt-replacement" value="${displayDeadline}" onclick="event.stopPropagation();openCustomPicker(this, 'dt-${task.id}')" style="padding:3px 6px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:3px; cursor:pointer; width:130px; text-align:center; ${isOverdue ? 'color: #ff4a6b; border-color: var(--overdue-border);' : ''}">
-                    <input type="hidden" id="dt-${task.id}" value="${localDeadline}" onchange="updateTaskDeadlineInline(${task.id}, this.value)">
-                    
-                    <button class="btn-action btn-del" onclick="event.stopPropagation();deleteTask(${task.id})">✕</button>
-                </div>
-            </div>
-            <div class="comments-section">
-                <div class="comments-list">${commentsHtml}</div>
-                <div class="comment-form">
-                    <div class="comment-input-wrap">
-                        <div class="comment-input" contenteditable="true" id="c-input-${task.id}" onkeydown="handleCommentKey(event, ${task.id})" placeholder="Комментарий..."></div>
-                        <div class="comment-deadline-row" id="c-dl-row-${task.id}">
-                            <!-- Триггер для нового комментария -->
-                            <input type="text" readonly class="native-dt-replacement" id="c-dl-text-${task.id}" value="" onclick="event.stopPropagation();openCustomPicker(this, 'c-dl-${task.id}')" style="padding:4px 8px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:4px; cursor:pointer; width:130px;">
-                            <input type="hidden" id="c-dl-${task.id}">
+            `;
+        } else {
+            card.innerHTML = `
+                <div class="task-row">
+                    <div class="task-main-info">
+                        <div class="status-circle-container">
+                            <span class="status-circle ${state.checked ? 'checked' : ''}" onclick="event.stopPropagation();toggleTaskStatus(${task.id})"></span>
+                            <div class="checkbox-custom-label" contenteditable="true" placeholder="Статус..." onblur="updateTaskLabelInline(${task.id}, this)">${state.label}</div>
                         </div>
+                        <div class="editable-title" contenteditable="true" onblur="updateTaskInline(${task.id}, this, 'title')">${task.title}</div>
+                        <div class="editable-desc" contenteditable="true" onblur="updateTaskInline(${task.id}, this, 'description')">${task.description || ''}</div>
                     </div>
-                    <button class="btn-clock" id="clock-btn-${task.id}" title="Напоминание к комментарию" onclick="event.stopPropagation();toggleCommentDeadlineInput(${task.id})">⏰</button>
-                    <button class="btn-mic" id="mic-btn-${task.id}" title="Голосовой ввод (речь → текст)" onclick="event.stopPropagation();toggleSpeechToText(${task.id})">🎤</button>
-                    <button class="btn-rec" id="rec-btn-${task.id}" title="Запись аудио (макс. 15 сек)" onclick="event.stopPropagation();toggleAudioRecord(${task.id})">⏺</button>
-                    <button class="btn-comment" onclick="event.stopPropagation();addComment(${task.id})">→</button>
+                    <div class="task-meta-right">
+                        ${paletteBtnHtml}
+                        <input type="text" readonly class="native-dt-replacement" value="${displayDeadline}" onclick="event.stopPropagation();openCustomPicker(this, 'dt-${task.id}')" style="padding:3px 6px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:3px; cursor:pointer; width:130px; text-align:center; ${isOverdue ? 'color: #ff4a6b; border-color: var(--overdue-border);' : ''}">
+                        <input type="hidden" id="dt-${task.id}" value="${localDeadline}" onchange="updateTaskDeadlineInline(${task.id}, this.value)">
+                        
+                        <button class="btn-action btn-del" onclick="event.stopPropagation();deleteTask(${task.id})">✕</button>
+                    </div>
                 </div>
-            </div>
-        `;
+                <div class="comments-section">
+                    <div class="comments-list">${commentsHtml}</div>
+                    <div class="comment-form">
+                        <div class="comment-input-wrap">
+                            <div class="comment-input" contenteditable="true" id="c-input-${task.id}" onkeydown="handleCommentKey(event, ${task.id})" placeholder="Комментарий..."></div>
+                            <div class="comment-deadline-row" id="c-dl-row-${task.id}">
+                                <input type="text" readonly class="native-dt-replacement" id="c-dl-text-${task.id}" value="" onclick="event.stopPropagation();openCustomPicker(this, 'c-dl-${task.id}')" style="padding:4px 8px; font-size:11px; background:#131417; color:var(--text); border:1px solid var(--border); border-radius:4px; cursor:pointer; width:130px;">
+                                <input type="hidden" id="c-dl-${task.id}">
+                            </div>
+                        </div>
+                        <button class="btn-clock" id="clock-btn-${task.id}" title="Напоминание к комментарию" onclick="event.stopPropagation();toggleCommentDeadlineInput(${task.id})">⏰</button>
+                        <button class="btn-mic" id="mic-btn-${task.id}" title="Голосовой ввод (речь → текст)" onclick="event.stopPropagation();toggleSpeechToText(${task.id})">🎤</button>
+                        <button class="btn-rec" id="rec-btn-${task.id}" title="Запись аудио (макс. 15 сек)" onclick="event.stopPropagation();toggleAudioRecord(${task.id})">⏺</button>
+                        <button class="btn-comment" onclick="event.stopPropagation();addComment(${task.id})">→</button>
+                    </div>
+                </div>
+            `;
+        }
         container.appendChild(card);
 
         if (savedInputTaskId === task.id) {
@@ -1332,9 +1389,50 @@ function renderTasks() {
         }
     });
 
+    // --- FLIP Анимация: Применяем новые координаты ---
+    const newCards = document.querySelectorAll('.task-card');
+    newCards.forEach(card => {
+        const id = card.dataset.taskId;
+        const oldRect = oldRects.get(id);
+        if (oldRect) {
+            const newRect = card.getBoundingClientRect();
+            const dx = oldRect.left - newRect.left;
+            const dy = oldRect.top - newRect.top;
+            
+            if (dx !== 0 || dy !== 0) {
+                // Мгновенно перемещаем в старую позицию
+                card.style.transform = `translate(${dx}px, ${dy}px)`;
+                card.style.transition = 'none';
+                
+                // Затем плавно отпускаем в новую
+                requestAnimationFrame(() => {
+                    card.style.transition = 'transform 0.3s ease-out';
+                    card.style.transform = '';
+                });
+            }
+        }
+    });
+
     if (hasNewOverdue) playNotificationSound();
     updateScrollDownHint();
     if (typeof renderCalendar === 'function') renderCalendar();
+}
+
+function switchTab(tab) {
+    if (activeTab === tab) return;
+    activeTab = tab;
+    document.getElementById('tab-active').classList.toggle('active', tab === 'active');
+    document.getElementById('tab-archive').classList.toggle('active', tab === 'archive');
+    activeTaskId = null; // Закрываем активную
+    renderTasks();
+}
+
+function restoreTask(id) {
+    if (!confirm('Восстановить задачу?')) return;
+    apiCall('RESTORE', { id: id }).then(res => {
+        if (res && res.error) alert(res.error);
+        else loadTasks(); // перезагружаем оба списка
+    }).catch(err => console.error(err));
 }
 
 /* ============================================================
@@ -2214,6 +2312,8 @@ function addAudioComment(taskId, base64) {
         const ae = document.activeElement;
         if (ae && (ae.isContentEditable || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
         if (pendingWrites > 0) return;
+        // Блокируем автообновление, если открыта задача
+        if (activeTaskId !== null) return;
         if (Date.now() - lastPoll < 60000) return;
         lastPoll = Date.now();
         loadTasks();
