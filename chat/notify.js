@@ -29,7 +29,7 @@
   XMLHttpRequest.prototype.send = function (b) { grabBody(b); return _send.apply(this, arguments); };
 
   /* --- 2. helpers --- */
-  var $ = function (s) { return document.querySelector(s); };
+  function $(s) { return document.querySelector(s); }
   function post(p) {
     if (!API) { toast('Сначала войдите в чат по ключу'); return Promise.reject(new Error('no api')); }
     return fetch(API, { method: 'POST', body: new URLSearchParams(p) }).then(function (r) { return r.json(); });
@@ -47,13 +47,12 @@
   }
   function currentKey() {
     var h = (location.hash || '').replace(/\D/g, '');
-    if (/^\d{9}$/.test(h)) return h;
-    var m = API.match(/(^|\D)(\d{9})(\D|$)/);
-    return m ? m[2] : '';
+    if (h.length >= 6) return h;
+    return API.replace(/\D/g, '');
   }
   function myNick() { return localStorage.getItem('msNick') || CHAT_NAME || ''; }
 
-  /* --- 3. UI --- */
+  /* --- 3. интерфейс --- */
   function init() {
     var st = document.createElement('style');
     st.textContent =
@@ -137,7 +136,10 @@
   }
 
   function mount() {
-    var bar = $('#msBar'); if (!bar) return;
+    var bar = $('#msBar'), ov = $('#msOverlay');
+    if (ov && !document.body.contains(ov)) document.body.appendChild(ov);
+    if (!bar) return;
+    if (!document.body.contains(bar)) document.body.appendChild(bar);
     var logout = [].slice.call(document.querySelectorAll('button')).filter(function (b) {
       return /выйти/i.test(b.textContent || '') && !b.closest('#msOverlay');
     })[0];
@@ -149,7 +151,8 @@
     }
   }
   function refresh() {
-    var b = $('#msSubBtn'), u = $('#msUsersBtn'); if (!b) return;
+    var b = $('#msSubBtn'), u = $('#msUsersBtn');
+    if (!b || !u) return;
     b.disabled = u.disabled = !API;
     b.textContent = localStorage.getItem('msMail') ? '🔔 Уведомления: @' + myNick() : '🔔 Уведомлять меня на email';
     b.title = u.title = API ? '' : 'Сначала войдите в чат по ключу';
@@ -193,7 +196,8 @@
   }
 
   function loadUsers() {
-    var box = $('#msList'); box.textContent = 'Загрузка…';
+    var box = $('#msList');
+    box.textContent = 'Загрузка…';
     if (!API) { box.textContent = 'Сначала войдите в чат по ключу'; return; }
     fetch(API + '?action=users').then(function (r) { return r.json(); }).then(function (r) {
       if (!r.users || !r.users.length) { box.textContent = 'Пока никто не зарегистрирован.'; return; }
