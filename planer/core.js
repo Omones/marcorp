@@ -174,6 +174,8 @@ function playNotificationSound() {
 }
 
 let calYear, calMonth;
+let periods = [];
+
 async function loadPeriods() {
     try {
         const data = await apiCall('GET_PERIODS');
@@ -182,7 +184,7 @@ async function loadPeriods() {
     renderPeriods();
     renderCalendar();
 }
-function savePeriodsToServer() { return apiWrite('periods', 'PUT_PERIODS', { periods: periods }); }
+function savePeriodsToServer() { return apiCall('PUT_PERIODS', { periods: periods }); }
 function initPeriodPalette() {
     const container = document.getElementById('periodPalette');
     if (!container) return;
@@ -238,6 +240,70 @@ function renderPeriods() {
 }
 function calPrevMonth() { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderCalendar(); }
 function calNextMonth() { calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; } renderCalendar(); }
-function renderCalendar() { /* ... код рендера календаря ... */ }
+function renderCalendar() {
+    const grid = document.getElementById('calendarGrid');
+    const label = document.getElementById('calMonthLabel');
+    if (!grid || !label) return;
+
+    const months = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+    label.textContent = `${months[calMonth]} ${calYear}`;
+
+    const first = new Date(calYear, calMonth, 1);
+    const startDay = (first.getDay() + 6) % 7;
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+
+    const deadlineMap = {};
+    currentTasks.forEach(t => {
+        if (!t.deadline) return;
+        const d = new Date(t.deadline.replace(' ', 'T'));
+        if (isNaN(d.getTime())) return;
+        const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+        if (!deadlineMap[key]) deadlineMap[key] = [];
+        const cleanTitle = (t.title || '').replace(/<[^>]*>/g, '').trim() || '(без названия)';
+        deadlineMap[key].push(cleanTitle);
+    });
+
+    const today = new Date();
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+
+    let html = '';
+    ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].forEach(w => html += `<div class="cal-weekday">${w}</div>`);
+    for (let i = 0; i < startDay; i++) html += `<div class="cal-day other-month"></div>`;
+
+    for (let d = 1; d <= daysInMonth; d++) {
+        const dateStr = `${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+
+        const dayPeriods = periods.filter(p => dateStr >= p.start && dateStr <= p.end);
+        const tasksForDay = deadlineMap[dateStr] || [];
+
+        const classes = ['cal-day'];
+        if (dateStr === todayStr) classes.push('today');
+        if (tasksForDay.length) classes.push('has-deadline');
+
+        const tooltipParts = [];
+        if (tasksForDay.length) tooltipParts.push('Задачи:\n• ' + tasksForDay.join('\n• '));
+        if (dayPeriods.length) tooltipParts.push('Периоды:\n• ' + dayPeriods.map(p => p.label).join('\n• '));
+        const titleAttr = tooltipParts.length ? ` title="${tooltipParts.join('\n\n').replace(/"/g, '&quot;')}"` : '';
+
+        let fillStyle = '';
+        let fillLayer = '';
+        if (dayPeriods.length === 1) {
+            classes.push('has-period');
+            fillStyle = `background:${dayPeriods[0].color};`;
+        } else if (dayPeriods.length > 1) {
+            classes.push('multi-period');
+            const n = dayPeriods.length;
+            const linearStops = [];
+            dayPeriods.forEach((p, i) => {
+                const a = (100 / n) * i;
+                const b = (100 / n) * (i + 1);
+                linearStops.push(`${p.color} ${a}%`, `${p.color} ${b}%`);
+            });
+            fillLayer = `<div class="fill-layer" style="background: linear-gradient(135deg, ${linearStops.join(', ')});"></div>`;
+        }
+
+        html += `<div class="${classes.join(' ')}"${titleAttr} style="${fillStyle}">${fillLayer}<span>${d}</span></div>`;
+    }
+    grid.innerHTML = html;
+}
 function initCalendar() { const now = new Date(); calYear = now.getFullYear(); calMonth = now.getMonth(); initPeriodPalette(); }
-function switchTab(tab) { activeTab = tab; renderTasks(); }
