@@ -1,4 +1,4 @@
-const DEPLOYMENT_URL = 'https://script.google.com/macros/s/AKfycbxGpVq2N-vU4SPwXtJRPrC174780v6YgE5TI2ceP8IFaouenKKSEiUT6JlAU9s3pmhhEA/exec';
+let DEPLOYMENT_URL = localStorage.getItem('planer_deployment_url') || '';
 const AUTH_TOKEN = 'MarcorpSecureKey2026';
 const STORAGE_KEY = 'planer_spreadsheet_id';
 
@@ -54,6 +54,10 @@ function syncEnd() {
 }
 
 async function apiCall(method, payload = {}) {
+    if (!DEPLOYMENT_URL) {
+        alert('URL скрипта не задан. Пожалуйста, обновите страницу и введите его.');
+        throw new Error('No URL');
+    }
     syncStart();
     try {
         const body = Object.assign({}, payload, {
@@ -91,44 +95,57 @@ function apiWrite(taskId, method, payload = {}) {
 function askForSpreadsheetId() {
     return new Promise(resolve => {
         const modal = document.getElementById('modalConnect');
-        const input = document.getElementById('ssIdInput');
+        const ssIdInput = document.getElementById('ssIdInput');
+        const urlInput = document.getElementById('urlInput');
         const err = document.getElementById('ssError');
         const btn = document.getElementById('ssSave');
+        
         modal.style.display = 'flex';
-        input.focus();
+        if (DEPLOYMENT_URL) urlInput.value = DEPLOYMENT_URL;
+        if (SPREADSHEET_ID) ssIdInput.value = SPREADSHEET_ID;
+        ssIdInput.focus();
 
         async function attempt() {
-            const val = input.value.trim();
-            if (!val) return;
+            const urlVal = urlInput.value.trim();
+            const ssVal = ssIdInput.value.trim();
+            if (!urlVal || !ssVal) { err.textContent = 'Заполните оба поля'; return; }
+            
             err.textContent = 'Проверяем...';
             btn.disabled = true;
-            const prev = SPREADSHEET_ID;
-            SPREADSHEET_ID = val;
+            
+            const prevUrl = DEPLOYMENT_URL;
+            const prevId = SPREADSHEET_ID;
+            DEPLOYMENT_URL = urlVal;
+            SPREADSHEET_ID = ssVal;
+            
             try {
                 const data = await apiCall('GET');
                 if (data && data.error) {
                     err.textContent = data.error;
-                    SPREADSHEET_ID = prev;
+                    DEPLOYMENT_URL = prevUrl;
+                    SPREADSHEET_ID = prevId;
                     btn.disabled = false;
                     return;
                 }
-                localStorage.setItem(STORAGE_KEY, val);
+                localStorage.setItem(STORAGE_KEY, ssVal);
+                localStorage.setItem('planer_deployment_url', urlVal);
                 modal.style.display = 'none';
-                resolve(val);
+                resolve(ssVal);
             } catch (e) {
                 err.textContent = 'Сетевая ошибка: ' + e.message;
-                SPREADSHEET_ID = prev;
+                DEPLOYMENT_URL = prevUrl;
+                SPREADSHEET_ID = prevId;
                 btn.disabled = false;
             }
         }
         btn.onclick = attempt;
-        input.onkeydown = (ev) => { if (ev.key === 'Enter') attempt(); };
     });
 }
 
 function disconnectSpreadsheet() {
     if (!confirm('Забыть текущую таблицу и ввести другую?')) return;
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem('planer_deployment_url');
     location.reload();
 }
 
@@ -173,6 +190,7 @@ function playNotificationSound() {
     } catch (e) { console.error("Ошибка звука:", e); }
 }
 
+/* Календарь */
 let calYear, calMonth;
 let periods = [];
 
