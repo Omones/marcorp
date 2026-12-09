@@ -190,7 +190,6 @@ function playNotificationSound() {
     } catch (e) { console.error("Ошибка звука:", e); }
 }
 
-/* Календарь */
 let calYear, calMonth;
 let periods = [];
 
