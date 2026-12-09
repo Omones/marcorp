@@ -4,6 +4,64 @@ let activeTab = 'active';
 let activeTaskId = null;
 let playedDeadlines = new Set();
 
+/* Палитра */
+let activePalettePortal = null;
+let activePaletteTaskId = null;
+
+function closePalettePortal() {
+    if (activePalettePortal && activePalettePortal.parentElement) activePalettePortal.remove();
+    activePalettePortal = null;
+    activePaletteTaskId = null;
+    document.removeEventListener('mousedown', onDocMouseDownForPalette, true);
+    document.removeEventListener('keydown', onKeyDownForPalette, true);
+    window.removeEventListener('resize', closePalettePortal);
+    window.removeEventListener('scroll', closePalettePortal, true);
+}
+
+function onDocMouseDownForPalette(e) {
+    if (!activePalettePortal) return;
+    if (activePalettePortal.contains(e.target)) return;
+    closePalettePortal();
+}
+function onKeyDownForPalette(e) { if (e.key === 'Escape') closePalettePortal(); }
+
+function openPalettePortal(ev, taskId) {
+    ev.stopPropagation();
+    if (String(activePaletteTaskId) === String(taskId) && activePalettePortal) { closePalettePortal(); return; }
+    closePalettePortal();
+
+    const btn = ev.currentTarget;
+    const rect = btn.getBoundingClientRect();
+    const portal = document.createElement('div');
+    portal.className = 'palette-portal';
+    let top = rect.bottom + 6, left = rect.right - 5 * 22 - 12;
+    if (left < 8) left = 8;
+    const estHeight = 2 * 22 + 12 + 4;
+    if (top + estHeight > window.innerHeight - 8) { top = rect.top - estHeight - 6; if (top < 8) top = 8; }
+    portal.style.top = top + 'px'; portal.style.left = left + 'px';
+
+    PALETTE_COLORS.forEach(color => {
+        const cell = document.createElement('div');
+        cell.className = 'inline-cell';
+        cell.style.backgroundColor = color;
+        cell.title = color;
+        cell.onclick = (e) => { e.stopPropagation(); changeTaskColor(taskId, color); closePalettePortal(); };
+        portal.appendChild(cell);
+    });
+
+    document.body.appendChild(portal);
+    activePalettePortal = portal;
+    activePaletteTaskId = taskId;
+
+    setTimeout(() => {
+        document.addEventListener('mousedown', onDocMouseDownForPalette, true);
+        document.addEventListener('keydown', onKeyDownForPalette, true);
+        window.addEventListener('resize', closePalettePortal);
+        window.addEventListener('scroll', closePalettePortal, true);
+    }, 0);
+}
+
+/* Логика задач */
 function mergeComments(localComments, serverComments) {
     const local = Array.isArray(localComments) ? localComments : [];
     const server = Array.isArray(serverComments) ? serverComments : [];
@@ -433,3 +491,25 @@ function scrollToNextOverdue() {
 }
 window.addEventListener('scroll', updateScrollDownHint, { passive: true });
 window.addEventListener('resize', updateScrollDownHint);
+
+/* ОБНОВЛЕНИЕ ВРЕМЕНИ КАЖДУЮ МИНУТУ ДЛЯ ПРОВЕРКИ ПРОСРОЧКИ */
+setInterval(() => {
+    if (activeTab !== 'active') return;
+    const now = new Date();
+    let changed = false;
+    currentTasks.forEach(task => {
+        const card = cardEl(task.id);
+        if (!card) return;
+        const isOverdue = task.deadline && new Date(task.deadline.replace(' ', 'T')) < now;
+        const hasOverdue = taskHasOverdueComment(task);
+        if (card.classList.contains('overdue') !== !!isOverdue) {
+            card.classList.toggle('overdue', !!isOverdue);
+            changed = true;
+        }
+        if (card.classList.contains('has-overdue-comment') !== hasOverdue) {
+            card.classList.toggle('has-overdue-comment', hasOverdue);
+            changed = true;
+        }
+    });
+    if (changed) updateScrollDownHint();
+}, 60000);
