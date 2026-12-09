@@ -577,14 +577,5 @@ function addAudioComment(taskId, base64) {
     initSidebarPalette(); initCalendar();
     await loadPeriods(); await loadTasks();
 
-    let lastPoll = Date.now();
-    setInterval(() => {
-        if (document.visibilityState !== 'visible') return;
-        const ae = document.activeElement;
-        if (ae && (ae.isContentEditable || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
-        if (pendingWrites > 0 || cpState !== null) return; // Жесткая блокировка
-        if (Date.now() - lastPoll < 60000) return;
-        lastPoll = Date.now();
-        loadTasks(); loadPeriods();
-    }, 5000);
+    // Фоновый автоопрос полностью убран
 })();
