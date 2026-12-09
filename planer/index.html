@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="https://marcorp.ru/assets/images/-1.ico" type="image/x-icon">
+    <link rel="shortcut icon" href="https://marcorp.ru/assets/images/-1.ico" type="image/x-icon">
     <link rel="stylesheet" href="styles.css">
     <title>Мини Таск-Трекер Pro</title>
 </head>
@@ -84,20 +85,21 @@
     <div class="modal-box">
         <h3>Подключение Google-таблицы</h3>
         <p>
-            Вставьте ID таблицы из её URL:<br>
-            <code>docs.google.com/spreadsheets/d/<b>ID</b>/edit</code>
+            Введите URL вашего скрипта (заканчивается на /exec):<br>
+            <input id="urlInput" placeholder="https://script.google.com/...">
         </p>
         <p>
-            Нужен лист <code>Tasks</code> с колонками
-            <code>id | title | description | deadline | status | created_at | comments</code>.
+            Вставьте ID таблицы из её URL:<br>
+            <code>docs.google.com/spreadsheets/d/<b>ID</b>/edit</code>
+            <input id="ssIdInput" placeholder="1AbCdEfGh...">
         </p>
-        <input id="ssIdInput" placeholder="1AbCdEfGh...">
         <div class="modal-error" id="ssError"></div>
         <div class="modal-actions"><button id="ssSave">Подключить</button></div>
     </div>
 </div>
 
 <script src="core.js"></script>
-<script src="app.js"></script>
+<script src="tasks.js"></script>
+<script src="comments.js"></script>
 </body>
 </html>
