@@ -188,7 +188,6 @@ button:hover { opacity: 0.9; }
 }
 .task-list { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 
-/* ---------- КАРТОЧКА ЗАДАЧИ ---------- */
 .task-card {
     background: var(--card); padding: 8px 12px; border-radius: 6px;
     border: 1px solid var(--border); display: flex; flex-direction: column;
@@ -280,7 +279,6 @@ button:hover { opacity: 0.9; }
 .task-meta-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; position: relative; }
 .btn-del { background: var(--primary); padding: 4px 8px; font-size: 11px; border-radius: 4px; }
 
-/* ---------- ПАЛИТРА ---------- */
 .palette-summary {
     background: #3a3b45; color: var(--text); border: 1px solid var(--border);
     padding: 4px 8px; font-size: 12px; border-radius: 4px; cursor: pointer;
@@ -420,7 +418,7 @@ button:hover { opacity: 0.9; }
 .modal-box h3 { margin-top: 0; }
 .modal-box p { color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
 .modal-box code { background: #131417; padding: 1px 5px; border-radius: 3px; }
-.modal-box input { width: 100%; padding: 10px; background: #131417; color: var(--text); border: 1px solid var(--border); border-radius: 4px; box-sizing: border-box; font-family: monospace; font-size: 13px; outline: none; }
+.modal-box input { width: 100%; padding: 10px; background: #131417; color: var(--text); border: 1px solid var(--border); border-radius: 4px; box-sizing: border-box; font-family: monospace; font-size: 13px; outline: none; margin-bottom: 10px; }
 .modal-box input:focus { border-color: var(--primary); }
 .modal-actions { display: flex; gap: 8px; margin-top: 14px; }
 .modal-actions button { flex: 1; }
@@ -468,35 +466,22 @@ button:hover { opacity: 0.9; }
     50%      { transform: translateY(6px); box-shadow: 0 6px 22px rgba(185,15,45,.9); }
 }
 
-/* ===== КАСТОМНЫЙ ПИКЕР ===== */
 .cp-overlay {
     position: fixed; inset: 0; z-index: 9999999;
     display: flex; align-items: center; justify-content: center;
 }
 .cp-container {
-    background: #1e1f25;
-    border: 1px solid #3e424c;
-    border-radius: 8px;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.8);
-    display: flex;
-    flex-direction: column;
-    padding: 10px;
-    user-select: none;
-    color: var(--text);
-    font-family: inherit;
+    background: #1e1f25; border: 1px solid #3e424c; border-radius: 8px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.8); display: flex; flex-direction: column;
+    padding: 10px; user-select: none; color: var(--text); font-family: inherit;
 }
 .cp-topbar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 10px;
-    font-size: 13px;
-    font-weight: bold;
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 10px; font-size: 13px; font-weight: bold;
 }
 .cp-arrows { display: flex; gap: 10px; }
 .cp-arrow { cursor: pointer; padding: 2px 6px; border-radius: 4px; }
 .cp-arrow:hover { background: rgba(255,255,255,0.1); }
-
 .cp-main { display: flex; gap: 10px; }
 .cp-calendar { width: 210px; }
 .cp-cal-header {
@@ -513,16 +498,11 @@ button:hover { opacity: 0.9; }
 .cp-cal-day.other { opacity: 0.3; }
 .cp-cal-day.today { border: 1px solid var(--text); color: var(--text); font-weight: bold; }
 .cp-cal-day.selected { background: #0f6cb9; color: #fff; font-weight: bold; }
-
 .cp-time-col {
     display: flex; flex-direction: column; width: 60px;
-    height: 210px;
-    overflow-y: scroll;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-    position: relative;
-    border-left: 1px solid #2a2b30;
-    border-right: 1px solid #2a2b30;
+    height: 210px; overflow-y: scroll; scrollbar-width: none;
+    -ms-overflow-style: none; position: relative;
+    border-left: 1px solid #2a2b30; border-right: 1px solid #2a2b30;
 }
 .cp-time-col::-webkit-scrollbar { display: none; }
 .cp-time-inner { display: flex; flex-direction: column; }
@@ -534,7 +514,6 @@ button:hover { opacity: 0.9; }
 }
 .cp-time-item:hover { background: rgba(255,255,255,0.05); }
 .cp-time-item.selected { color: var(--text); font-weight: bold; font-size: 16px; background: rgba(185,15,45,0.3); border-radius: 4px; margin: 0 4px; }
-
 .cp-footer {
     display: flex; justify-content: space-between; align-items: center;
     margin-top: 10px; padding-top: 10px; border-top: 1px solid #2a2b30;
@@ -547,7 +526,6 @@ button:hover { opacity: 0.9; }
 .cp-btn-text:hover { text-decoration: underline; }
 .cp-selected-preview { font-size: 14px; font-weight: bold; }
 
-/* Адаптив */
 @media (max-width: 900px) {
     .app-layout { flex-direction: column; }
     .sidebar { position: static; width: 100%; flex: none; max-height: none; overflow: visible; padding-right: 0; }
