@@ -152,8 +152,12 @@ function clearCommentDeadline(taskId, commentUid) {
     const task = currentTasks.find(t => String(t.id) === String(taskId));
     const c = task && task.comments ? task.comments.find(x => x.uid === commentUid) : null;
     if (!c) return;
+    
+    // Мгновенно удаляем из модели и из DOM
     c.deadline = null;
     updateCommentDom(taskId, commentUid);
+    
+    // Отправляем на сервер
     apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'set_deadline', comment_uid: commentUid, comment_deadline: null });
 }
 
