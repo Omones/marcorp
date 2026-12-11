@@ -15,10 +15,13 @@
     raw: null, ac: null, src: null, gain: null, dest: null, analyser: null, buf: null, outTrack: null, outStream: null,
     poll: 0, stats: 0, raf: 0, watch: 0, gateUntil: 0, level: 0,
     muted: false, deaf: false, pttHeld: false, testing: 0, blocked: false,
-    watchCount: 0, log: [], cfg: {}, restarts: {}
+    watchCount: 0, log: [], cfg: {}, restarts: {}, ready: false
   };
   var HUES = ['#a78bfa', '#38bdf8', '#22c55e', '#f59e0b', '#fb7185', '#b90f2d'];
   var VV = window.visualViewport || null;
+  var MQ = null;
+  var LAYOUT_QUEUED = false;
+  var RO = null;
 
   /* ---------- настройки ---------- */
   function loadCfg() {
@@ -91,9 +94,11 @@
   function el(t, c, x) { var n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; }
   function hue(s) { var h = 0, v = String(s); for (var i = 0; i < v.length; i++) h = (h * 31 + v.charCodeAt(i)) % 9973; return HUES[h % HUES.length]; }
   function ini(s) { var v = String(s).replace(/[^0-9A-Za-zА-Яа-яЁё]/g, ''); return (v.slice(0, 2) || '??').toUpperCase(); }
+  function inline() { var d = $('#vcDock'); return !!(d && d.classList.contains('vc-inline')); }
   function toast(m) {
     var t = el('div', 'vc-toast', m);
     document.body.appendChild(t);
+    layout();
     setTimeout(function () { t.remove(); }, 4200);
   }
   function logLine(text, kind) {
@@ -108,9 +113,64 @@
       box.appendChild(line);
     });
   }
-  function mobile() {
-    try { return window.matchMedia('(max-width: 860px), (hover: none) and (pointer: coarse)').matches; }
-    catch (e) { return window.innerWidth <= 860; }
+
+  /* ---------- раскладка: панель никогда не накрывает композер ---------- */
+  function queueLayout() {
+    if (LAYOUT_QUEUED) return;
+    LAYOUT_QUEUED = true;
+    requestAnimationFrame(function () { LAYOUT_QUEUED = false; layout(); });
+  }
+  function placeDock() {
+    var dock = $('#vcDock'); if (!dock) return;
+    var box = document.getElementById('chatBox');
+    var form = $('#chatForm');
+    var wantInline = MQ ? MQ.matches : window.innerWidth <= 860;
+    if (wantInline && box && form) {
+      if (dock.parentNode !== box || dock.nextElementSibling !== form) box.insertBefore(dock, form);
+      dock.classList.add('vc-inline');
+    } else {
+      if (dock.parentNode !== document.body) document.body.appendChild(dock);
+      dock.classList.remove('vc-inline');
+      dock.style.maxHeight = '';
+      dock._cap = 0;
+    }
+    queueLayout();
+  }
+  function layout() {
+    var dock = $('#vcDock'), fab = $('#vcFab'), form = $('#chatForm');
+    var head = document.querySelector('.chat-header');
+    var root = document.documentElement;
+    var vvH = VV ? VV.height : window.innerHeight;
+    root.style.setProperty('--vc-vh', Math.round(vvH) + 'px');
+
+    var isIn = inline();
+    if (dock && isIn) {
+      var headH = head ? head.offsetHeight : 0;
+      var formH = form ? form.offsetHeight : 0;
+      var cap = Math.round(vvH * 0.44);
+      var room = Math.round(vvH - headH - formH - 96);
+      var max = Math.max(138, Math.min(cap, room));
+      if (dock._cap !== max) { dock._cap = max; dock.style.maxHeight = max + 'px'; }
+    } else if (dock && dock._cap) {
+      dock._cap = 0; dock.style.maxHeight = '';
+    }
+
+    var anchor = (isIn && S.open && dock) ? dock : form;
+    var vh = root.clientHeight || window.innerHeight;
+    var bottom = 14;
+    if (anchor) {
+      var r = anchor.getBoundingClientRect();
+      if (r.height || r.top) bottom = Math.max(10, Math.round(vh - r.top + 12));
+    }
+    if (fab) {
+      fab.style.bottom = bottom + 'px';
+      fab.style.left = isIn ? '10px' : (S.open && window.innerWidth >= 1200 ? '328px' : '14px');
+      fab.style.display = (isIn && S.open) ? 'none' : '';
+      fab.style.visibility = S.ready ? 'visible' : 'hidden';
+    }
+    var toasts = document.querySelectorAll('.vc-toast');
+    for (var i = 0; i < toasts.length; i++) toasts[i].style.bottom = (bottom + 56) + 'px';
+    root.style.setProperty('--vc-composer', (form ? form.offsetHeight : 112) + 'px');
   }
 
   /* ---------- звуковые сигналы комнаты ---------- */
@@ -182,8 +242,9 @@
       var sel = $('#vcDev'); if (!sel) return;
       var ins = list.filter(function (d) { return d.kind === 'audioinput'; });
       sel.innerHTML = '';
-      sel.appendChild(el('option', null, 'Системный по умолчанию'));
-      sel.firstChild.value = '';
+      var def = el('option', null, 'Системный по умолчанию');
+      def.value = '';
+      sel.appendChild(def);
       ins.forEach(function (d, i) {
         var o = el('option', null, d.label || ('Микрофон ' + (i + 1)));
         o.value = d.deviceId;
@@ -219,7 +280,7 @@
     audio.autoplay = true; audio.playsInline = true; audio.setAttribute('playsinline', '');
     $('#vcSink').appendChild(audio);
     S.peers[id] = {
-      id: id, name: name || id.split('-')[0], pc: null, audio: audio,
+      id: id, name: name || id.split('-')[0], pc: null, audio: audio, queued: [],
       level: 0, vol: 100, state: 'new', rtt: 0, loss: 0, muted: false, deaf: false, born: Date.now()
     };
     renderPeers();
@@ -401,8 +462,7 @@
       if (S.joined) applyGate(false);
       var fill = $('#vcMeterFill');
       if (fill) {
-        var pct = Math.max(2, Math.min(100, rms * 320));
-        fill.style.width = pct + '%';
+        fill.style.width = Math.max(2, Math.min(100, rms * 320)) + '%';
         fill.classList.toggle('is-hot', rms > thr);
       }
       var mark = $('#vcMeterMark');
@@ -422,12 +482,9 @@
             if (typeof st.audioLevel === 'number') lvl = st.audioLevel;
             lost = st.packetsLost || 0; recv = st.packetsReceived || 0;
           }
-          if (st.type === 'candidate-pair' && st.state === 'succeeded' && st.nominated) {
-            rtt = st.currentRoundTripTime || 0;
-          }
+          if (st.type === 'candidate-pair' && st.state === 'succeeded' && st.nominated) rtt = st.currentRoundTripTime || 0;
         });
-        p.level = lvl;
-        p.rtt = rtt;
+        p.level = lvl; p.rtt = rtt;
         p.loss = recv + lost > 0 ? lost / (recv + lost) : 0;
         var ring = document.querySelector('[data-ring="' + CSS.escape(id) + '"]');
         if (ring) ring.classList.toggle('is-talk', lvl > 0.02 && !S.deaf);
@@ -444,9 +501,7 @@
   function join() {
     if (S.joined || S.joining) return;
     if (!api()) { toast('Сначала войдите в чат по ключу'); return; }
-    if (!navigator.mediaDevices || !window.RTCPeerConnection) {
-      toast('Браузер не поддерживает WebRTC'); return;
-    }
+    if (!navigator.mediaDevices || !window.RTCPeerConnection) { toast('Браузер не поддерживает WebRTC'); return; }
     S.joining = true;
     paintFab();
     S.name = chatName();
@@ -501,23 +556,30 @@
     } catch (e) {}
   }
 
-  /* ---------- интерфейс ---------- */
+  /* ---------- стили ---------- */
   function css() {
     var st = document.createElement('style');
     st.id = 'vcStyles';
     st.textContent = [
       '#vcSink { position: absolute; width: 0; height: 0; overflow: hidden; opacity: 0; pointer-events: none; }',
-      '.vc-fab { position: fixed; left: 14px; z-index: 9100; display: inline-flex; align-items: center; gap: 8px; padding: 10px 15px; border-radius: 999px;',
-      '  border: 1px solid #4c3f7a; background: linear-gradient(135deg,#241b3d,#171a2b 60%,#141a24); color: #e9e6ff; cursor: pointer;',
-      '  font: 600 .82rem -apple-system, "Segoe UI", Roboto, sans-serif; box-shadow: 0 12px 30px rgba(0,0,0,.55), 0 0 0 1px rgba(167,139,250,.12) inset;',
-      '  transition: transform .18s, box-shadow .2s, border-color .2s; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }',
-      '.vc-fab:hover { transform: translateY(-2px); border-color: #a78bfa; box-shadow: 0 16px 34px rgba(0,0,0,.6), 0 0 22px -6px rgba(167,139,250,.5); }',
-      '.vc-fab.is-live { border-color: #22c55e; background: linear-gradient(135deg,#12291d,#141a24); color: #d6ffe6; }',
-      '.vc-fab.is-busy { opacity: .7; cursor: wait; }',
-      '.vc-fab i { width: 8px; height: 8px; border-radius: 50%; background: #a78bfa; flex: none; }',
-      '.vc-fab.is-live i { background: #22c55e; animation: vcPulse 1.8s infinite; }',
-      '.vc-fab b { padding: 1px 7px; border-radius: 999px; background: rgba(167,139,250,.18); color: #c4b5fd; font-size: .72rem; }',
-      '.vc-fab.is-live b { background: rgba(34,197,94,.18); color: #86efac; }',
+      '.vc-fab { position: fixed; left: 14px; bottom: 14px; z-index: 9100; display: inline-flex; align-items: stretch; gap: 0;',
+      '  border-radius: 999px; border: 1px solid #4c3f7a; background: linear-gradient(135deg,#241b3d,#171a2b 60%,#141a24);',
+      '  box-shadow: 0 12px 30px rgba(0,0,0,.55), 0 0 0 1px rgba(167,139,250,.12) inset; overflow: hidden;',
+      '  transition: box-shadow .2s, border-color .2s, transform .18s; }',
+      '.vc-fab:hover { border-color: #a78bfa; box-shadow: 0 16px 34px rgba(0,0,0,.6), 0 0 22px -6px rgba(167,139,250,.5); }',
+      '.vc-fab.is-live { border-color: #22c55e; background: linear-gradient(135deg,#12291d,#141a24); }',
+      '.vc-fab.is-busy { opacity: .75; }',
+      '.vc-fab-main { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border: 0; background: transparent; color: #e9e6ff;',
+      '  cursor: pointer; font: 600 .82rem -apple-system, "Segoe UI", Roboto, sans-serif; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }',
+      '.vc-fab.is-live .vc-fab-main { color: #d6ffe6; }',
+      '.vc-fab-main i { width: 8px; height: 8px; border-radius: 50%; background: #a78bfa; flex: none; }',
+      '.vc-fab.is-live .vc-fab-main i { background: #22c55e; animation: vcPulse 1.8s infinite; }',
+      '.vc-fab-main b { padding: 1px 7px; border-radius: 999px; background: rgba(167,139,250,.18); color: #c4b5fd; font-size: .72rem; }',
+      '.vc-fab.is-live .vc-fab-main b { background: rgba(34,197,94,.18); color: #86efac; }',
+      '.vc-fab-mic { width: 42px; border: 0; border-left: 1px solid rgba(167,139,250,.28); background: rgba(167,139,250,.10); color: #e9e6ff;',
+      '  cursor: pointer; font-size: .95rem; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }',
+      '.vc-fab-mic[hidden] { display: none; }',
+      '.vc-fab-mic.off { background: rgba(239,68,68,.2); color: #fca5a5; border-left-color: rgba(239,68,68,.4); }',
       '#vcDock { position: fixed; left: 0; top: 0; bottom: 0; width: 312px; max-width: 94vw; z-index: 9200; display: flex; flex-direction: column;',
       '  background: linear-gradient(180deg,#191627 0%,#14161d 45%,#121417 100%); border-right: 1px solid #2f2b45;',
       '  box-shadow: 18px 0 46px rgba(0,0,0,.55); transform: translateX(-104%); transition: transform .3s cubic-bezier(.3,.9,.3,1);',
@@ -525,7 +587,7 @@
       '#vcDock.is-open { transform: none; }',
       '#vcDock::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: linear-gradient(90deg,#a78bfa,#38bdf8,#22c55e,#f59e0b); }',
       '.vc-grab { display: none; }',
-      '.vc-head { display: flex; align-items: center; gap: 8px; padding: 14px 12px 10px 14px; border-bottom: 1px solid #2a2740; }',
+      '.vc-head { display: flex; align-items: center; gap: 8px; padding: 14px 12px 10px 14px; border-bottom: 1px solid #2a2740; flex: 0 0 auto; }',
       '.vc-title { flex: 1; display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: .92rem; letter-spacing: .2px; }',
       '.vc-live { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; flex: none; }',
       '.vc-live.on { background: #22c55e; animation: vcPulse 2s infinite; }',
@@ -533,11 +595,11 @@
       '  display: flex; align-items: center; justify-content: center; font-size: .88rem; transition: .18s; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }',
       '.vc-ico:hover { border-color: #a78bfa; color: #fff; background: #2a2542; }',
       '.vc-ico.off { color: #f87171; border-color: #6b2230; }',
-      '.vc-stat { padding: 8px 14px; font-size: .68rem; color: #8b86a8; border-bottom: 1px solid #241f36; display: flex; flex-wrap: wrap; gap: 4px 10px; }',
+      '.vc-stat { padding: 8px 14px; font-size: .68rem; color: #8b86a8; border-bottom: 1px solid #241f36; display: flex; flex-wrap: wrap; gap: 4px 10px; flex: 0 0 auto; }',
       '.vc-stat b { color: #c4b5fd; font-weight: 600; }',
-      '.vc-unblock { margin: 8px 12px 0; padding: 9px; border-radius: 9px; border: 1px solid #b45309; background: rgba(245,158,11,.12); color: #fcd34d; font-size: .76rem; cursor: pointer; text-align: center; }',
+      '.vc-unblock { margin: 8px 12px 0; padding: 9px; border-radius: 9px; border: 1px solid #b45309; background: rgba(245,158,11,.12); color: #fcd34d; font-size: .76rem; cursor: pointer; text-align: center; flex: 0 0 auto; }',
       '.vc-unblock[hidden] { display: none; }',
-      '.vc-peers { max-height: 30vh; overflow-y: auto; padding: 8px 10px 4px; overscroll-behavior: contain; }',
+      '.vc-peers { max-height: 30vh; overflow-y: auto; padding: 8px 10px 4px; overscroll-behavior: contain; flex: 0 0 auto; }',
       '.vc-peer { display: flex; align-items: center; gap: 9px; padding: 7px 6px; border-radius: 11px; transition: background .18s; }',
       '.vc-peer:hover { background: #1d1b2c; }',
       '.vc-av { position: relative; width: 34px; height: 34px; border-radius: 12px; flex: none; display: flex; align-items: center; justify-content: center;',
@@ -548,7 +610,7 @@
       '.vc-pmid { flex: 1; min-width: 0; }',
       '.vc-pname { display: flex; align-items: center; gap: 6px; font-size: .84rem; font-weight: 600; }',
       '.vc-pname span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-      '.vc-tag { font-size: .56rem; text-transform: uppercase; letter-spacing: .4px; padding: 1px 5px; border-radius: 5px; border: 1px solid; }',
+      '.vc-tag { font-size: .56rem; text-transform: uppercase; letter-spacing: .4px; padding: 1px 5px; border-radius: 5px; border: 1px solid; flex: none; }',
       '.vc-tag.mute { color: #fca5a5; border-color: #7f1d1d; background: rgba(239,68,68,.12); }',
       '.vc-tag.deaf { color: #fcd34d; border-color: #78350f; background: rgba(245,158,11,.12); }',
       '.vc-tag.wait { color: #93c5fd; border-color: #1e3a8a; background: rgba(56,189,248,.12); }',
@@ -559,14 +621,19 @@
       '.vc-bars.q1 i:nth-child(1) { background: #ef4444; }',
       '.vc-bars.q2 i:nth-child(1), .vc-bars.q2 i:nth-child(2) { background: #f59e0b; }',
       '.vc-bars.q3 i { background: #22c55e; }',
-      '.vc-pvol { width: 62px; flex: none; }',
+      '.vc-pvol { width: 62px; flex: none; -webkit-appearance: none; appearance: none; height: 20px; background: transparent; }',
+      '.vc-pvol::-webkit-slider-runnable-track { height: 5px; border-radius: 4px; background: linear-gradient(90deg,#38bdf8,#a78bfa); }',
+      '.vc-pvol::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; margin-top: -5px; border-radius: 50%; background: #f4f4f8; border: 2px solid #a78bfa; }',
+      '.vc-pvol::-moz-range-track { height: 5px; border-radius: 4px; background: linear-gradient(90deg,#38bdf8,#a78bfa); }',
+      '.vc-pvol::-moz-range-thumb { width: 13px; height: 13px; border-radius: 50%; background: #f4f4f8; border: 2px solid #a78bfa; }',
       '.vc-empty { padding: 20px 12px; text-align: center; color: #7d7899; font-size: .76rem; line-height: 1.6; }',
-      '.vc-meter { position: relative; height: 8px; margin: 8px 14px 2px; border-radius: 5px; background: #1c1a2b; overflow: hidden; border: 1px solid #2c2842; }',
+      '.vc-meter { position: relative; height: 8px; margin: 8px 14px 2px; border-radius: 5px; background: #1c1a2b; overflow: hidden; border: 1px solid #2c2842; flex: 0 0 auto; }',
       '#vcMeterFill { height: 100%; width: 2%; background: linear-gradient(90deg,#38bdf8,#a78bfa); transition: width .06s linear; }',
       '#vcMeterFill.is-hot { background: linear-gradient(90deg,#22c55e,#a3e635); }',
       '#vcMeterMark { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #f59e0b; opacity: .85; }',
-      '.vc-meter-cap { padding: 0 14px 6px; font-size: .62rem; color: #6f6a8c; display: flex; justify-content: space-between; }',
-      '.vc-controls { padding: 6px 12px 10px; overflow-y: auto; flex: 1; overscroll-behavior: contain; }',
+      '.vc-meter-cap { padding: 0 14px 6px; font-size: .62rem; color: #6f6a8c; display: flex; justify-content: space-between; gap: 8px; flex: 0 0 auto; }',
+      '#vcSelfRing.is-talk { color: #86efac; }',
+      '.vc-controls { padding: 6px 12px 10px; overflow-y: auto; flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; }',
       '.vc-bigrow { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 8px; }',
       '.vc-big { min-height: 52px; border-radius: 12px; border: 1px solid #3a3556; background: linear-gradient(180deg,#232038,#1a1826); color: #e9e6ff;',
       '  cursor: pointer; font-size: .7rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;',
@@ -576,7 +643,8 @@
       '.vc-big.off { border-color: #7f1d1d; background: linear-gradient(180deg,#33161c,#22131a); color: #fca5a5; }',
       '.vc-big.vc-danger { border-color: #7f1d1d; color: #fecaca; }',
       '.vc-big.vc-danger:hover { background: linear-gradient(180deg,#7f1d1d,#4c1015); color: #fff; }',
-      '.vc-ptt { width: 100%; min-height: 56px; margin-bottom: 10px; border-radius: 13px; border: 1px dashed #4c3f7a; background: repeating-linear-gradient(135deg,#1c1a2b,#1c1a2b 9px,#201d31 9px,#201d31 18px);',
+      '.vc-ptt { width: 100%; min-height: 56px; margin-bottom: 10px; border-radius: 13px; border: 1px dashed #4c3f7a;',
+      '  background: repeating-linear-gradient(135deg,#1c1a2b,#1c1a2b 9px,#201d31 9px,#201d31 18px);',
       '  color: #c4b5fd; font-weight: 700; font-size: .78rem; cursor: pointer; transition: .14s; touch-action: none; -webkit-tap-highlight-color: transparent; }',
       '.vc-ptt[hidden] { display: none; }',
       '.vc-ptt.held { background: linear-gradient(180deg,#f59e0b,#b45309); color: #2b1a03; border-style: solid; border-color: #fbbf24; box-shadow: 0 0 24px -4px #f59e0b; transform: scale(.985); }',
@@ -594,13 +662,13 @@
       '.vc-tg { min-height: 38px; border-radius: 10px; border: 1px solid #332e4d; background: #1a1826; color: #9d97bd; font-size: .68rem; cursor: pointer; padding: 5px 7px; transition: .16s; touch-action: manipulation; }',
       '.vc-tg:hover { border-color: #6d5fa8; color: #e9e6ff; }',
       '.vc-tg.on { border-color: #22c55e; background: linear-gradient(180deg,#14291f,#161a24); color: #86efac; box-shadow: 0 0 0 1px rgba(34,197,94,.14) inset; }',
-      '.vc-log { height: 108px; overflow-y: auto; border-top: 1px solid #2a2740; padding: 7px 12px; font: 11px/1.5 ui-monospace, Consolas, monospace; color: #8b86a8; overscroll-behavior: contain; }',
+      '.vc-log { height: 108px; overflow-y: auto; border-top: 1px solid #2a2740; padding: 7px 12px; font: 11px/1.5 ui-monospace, Consolas, monospace; color: #8b86a8; overscroll-behavior: contain; flex: 0 0 auto; }',
       '.vc-line { display: flex; gap: 7px; padding: 1px 0; }',
       '.vc-time { color: #5b5677; flex: none; }',
       '.vc-line.vc-ok span:last-child { color: #86efac; }',
       '.vc-line.vc-warn span:last-child { color: #fcd34d; }',
       '.vc-line.vc-err span:last-child { color: #fca5a5; }',
-      '.vc-toast { position: fixed; left: 14px; z-index: 10002; background: #1d1b2c; border: 1px solid #4c3f7a; color: #f4f4f8; padding: 11px 16px; border-radius: 11px;',
+      '.vc-toast { position: fixed; left: 14px; bottom: 80px; z-index: 10002; background: #1d1b2c; border: 1px solid #4c3f7a; color: #f4f4f8; padding: 11px 16px; border-radius: 11px;',
       '  font: 13px -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 78vw; box-shadow: 0 14px 34px rgba(0,0,0,.6); animation: vcPop .2s ease-out; }',
       '.vc-peers::-webkit-scrollbar, .vc-controls::-webkit-scrollbar, .vc-log::-webkit-scrollbar { width: 8px; }',
       '.vc-peers::-webkit-scrollbar-track, .vc-controls::-webkit-scrollbar-track, .vc-log::-webkit-scrollbar-track { background: #141220; border-radius: 8px; }',
@@ -609,37 +677,57 @@
       '.vc-peers, .vc-controls, .vc-log { scrollbar-width: thin; scrollbar-color: #453d6b #141220; }',
       '@keyframes vcPulse { 0% { box-shadow: 0 0 0 0 rgba(34,197,94,.5); } 70% { box-shadow: 0 0 0 8px rgba(34,197,94,0); } 100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); } }',
       '@keyframes vcPop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }',
+      '@keyframes vcRise { from { opacity: .4; transform: translateY(16px); } to { opacity: 1; transform: none; } }',
       '@media (min-width: 1200px) { body.vc-open .chat-messages, body.vc-open .chat-input-form { padding-left: 328px; } }',
+
+      /* ===== панель в потоке вёрстки: композер физически не может быть перекрыт ===== */
+      '#vcDock.vc-inline { position: relative; left: auto; right: auto; top: auto; bottom: auto; width: auto; max-width: none;',
+      '  transform: none; transition: none; flex: 0 0 auto; display: none; min-height: 0; overflow: hidden;',
+      '  border-right: 0; border-top: 1px solid #2f2b45; border-radius: 16px 16px 0 0; box-shadow: 0 -14px 34px rgba(0,0,0,.5); z-index: 5; }',
+      '#vcDock.vc-inline.is-open { display: flex; animation: vcRise .26s cubic-bezier(.3,.9,.3,1); }',
+      '#vcDock.vc-inline .vc-grab { display: block; width: 40px; height: 4px; border-radius: 4px; background: #453d6b; margin: 8px auto 0; flex: 0 0 auto; }',
+      '#vcDock.vc-inline .vc-head { padding: 8px 12px 8px 14px; }',
+      '#vcDock.vc-inline .vc-peers { max-height: 20vh; }',
+      '#vcDock.vc-inline .vc-log { height: 62px; }',
+      '#vcDock.vc-inline .vc-ico { width: 36px; height: 36px; }',
+      '#vcDock.vc-inline .vc-big { min-height: 54px; }',
+      '#vcDock.vc-inline .vc-tg { min-height: 42px; }',
       '@media (max-width: 860px), (hover: none) and (pointer: coarse) {',
-      '  .vc-fab { left: 10px; padding: 9px 13px; font-size: .78rem; bottom: calc(var(--vc-composer, 112px) + var(--vc-kb, 0px) + 12px); }',
-      '  #vcDock { left: 0; right: 0; top: auto; bottom: calc(var(--vc-composer, 112px) + var(--vc-kb, 0px)); width: auto; max-width: none;',
-      '    max-height: min(52vh, var(--vc-vh, 52vh)); border-right: 0; border-top: 1px solid #2f2b45; border-radius: 18px 18px 0 0;',
-      '    transform: translateY(112%); box-shadow: 0 -18px 46px rgba(0,0,0,.6); padding-bottom: env(safe-area-inset-bottom); }',
-      '  #vcDock.is-open { transform: none; }',
-      '  .vc-grab { display: block; width: 40px; height: 4px; border-radius: 4px; background: #453d6b; margin: 8px auto 0; }',
-      '  .vc-peers { max-height: 22vh; }',
-      '  .vc-log { height: 74px; }',
+      '  .chat-header { flex: 0 0 auto; }',
+      '  .chat-messages { min-height: 0; }',
+      '  .chat-input-form { flex: 0 0 auto; }',
+      '  .input-row { min-width: 0; }',
+      '  .vc-fab-main { padding: 9px 12px; font-size: .78rem; }',
+      '  .vc-fab-mic { width: 44px; }',
       '  .vc-ico { width: 36px; height: 36px; }',
       '  .vc-big { min-height: 56px; }',
       '  .vc-tg { min-height: 44px; font-size: .7rem; }',
-      '  .vc-toast { bottom: calc(var(--vc-composer, 112px) + var(--vc-kb, 0px) + 64px); }',
-      '  body.vc-open .chat-messages { padding-bottom: calc(var(--vc-dock, 260px) + 8px); }',
+      '  .vc-toast { max-width: calc(100vw - 28px); }',
       '}',
-      '@media (max-width: 380px) { .vc-toggles { grid-template-columns: 1fr; } .vc-pvol { width: 48px; } }',
-      '@media (prefers-reduced-motion: reduce) { #vcDock, .vc-fab, .vc-toast, .vc-ring, .vc-live, .vc-fab i { animation: none !important; transition: none !important; } }'
+      '@media (max-width: 380px) { .vc-toggles { grid-template-columns: 1fr; } .vc-pvol { width: 46px; } .vc-bigrow { gap: 5px; } .vc-big { font-size: .66rem; } }',
+      '@media (max-height: 520px) and (orientation: landscape) { #vcDock.vc-inline .vc-peers { max-height: 16vh; } #vcDock.vc-inline .vc-log { display: none; } }',
+      '@media (prefers-reduced-motion: reduce) { #vcDock, .vc-fab, .vc-toast, .vc-ring, .vc-live, .vc-fab-main i { animation: none !important; transition: none !important; } }'
     ].join('\n');
     document.head.appendChild(st);
   }
+
+  /* ---------- сборка интерфейса ---------- */
   function build() {
     var sink = el('div'); sink.id = 'vcSink'; document.body.appendChild(sink);
 
-    var fab = el('button', 'vc-fab');
-    fab.type = 'button'; fab.id = 'vcFab';
-    fab.innerHTML = '<i></i><span id="vcFabTxt">Голос</span><b id="vcFabN">0</b>';
-    fab.addEventListener('click', function () {
-      if (S.joined) setOpen(!S.open);
-      else join();
+    var fab = el('div', 'vc-fab'); fab.id = 'vcFab';
+    var main = el('button', 'vc-fab-main'); main.type = 'button'; main.id = 'vcFabMain';
+    main.innerHTML = '<i></i><span id="vcFabTxt">Голос</span><b id="vcFabN">0</b>';
+    main.addEventListener('click', function () { if (S.joined) setOpen(!S.open); else join(); });
+    var fmic = el('button', 'vc-fab-mic', '🎙'); fmic.type = 'button'; fmic.id = 'vcFabMic'; fmic.hidden = true;
+    fmic.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (!S.joined) return;
+      S.muted = !S.muted; applyGate(true); paintControls(); paintFab();
+      earcon(S.muted ? 'off' : 'on');
+      logLine(S.muted ? 'Микрофон выключен' : 'Микрофон включён', S.muted ? 'warn' : 'ok');
     });
+    fab.appendChild(main); fab.appendChild(fmic);
     document.body.appendChild(fab);
 
     var d = el('aside'); d.id = 'vcDock';
@@ -698,7 +786,7 @@
       S.blocked = false; paintControls();
     });
     $('#vcMic').addEventListener('click', function () {
-      S.muted = !S.muted; applyGate(true); paintControls();
+      S.muted = !S.muted; applyGate(true); paintControls(); paintFab();
       earcon(S.muted ? 'off' : 'on');
       logLine(S.muted ? 'Микрофон выключен' : 'Микрофон включён', S.muted ? 'warn' : 'ok');
     });
@@ -716,11 +804,9 @@
     ptt.addEventListener('pointerleave', up);
     ptt.addEventListener('pointercancel', up);
 
-    bindRange('#vcGain', '#vcGainOut', 'micGain', function (v) { return v + '%'; }, function () {
-      if (S.gain) S.gain.gain.value = S.cfg.micGain / 100;
-    });
-    bindRange('#vcVol', '#vcVolOut', 'volume', function (v) { return v + '%'; }, applyVolumes);
-    bindRange('#vcVad', '#vcVadOut', 'vad', function (v) { return v + '%'; }, function () {});
+    bindRange('#vcGain', '#vcGainOut', 'micGain', function () { if (S.gain) S.gain.gain.value = S.cfg.micGain / 100; });
+    bindRange('#vcVol', '#vcVolOut', 'volume', applyVolumes);
+    bindRange('#vcVad', '#vcVadOut', 'vad', function () {});
 
     $('#vcDev').addEventListener('change', function () {
       S.cfg.deviceId = this.value; saveCfg();
@@ -767,7 +853,7 @@
     document.addEventListener('keydown', function (e) {
       if (e.code !== 'Space' || !S.cfg.pttOn || !S.joined || S.pttHeld) return;
       var t = e.target;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable || t.tagName === 'SELECT')) return;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable || t.tagName === 'SELECT' || t.tagName === 'BUTTON')) return;
       e.preventDefault(); S.pttHeld = true; applyGate(true); paintControls(); earcon('ptt');
     });
     document.addEventListener('keyup', function (e) {
@@ -777,11 +863,13 @@
     window.addEventListener('blur', function () { if (S.pttHeld) { S.pttHeld = false; applyGate(true); paintControls(); } });
     window.addEventListener('pagehide', beaconLeave);
     window.addEventListener('beforeunload', beaconLeave);
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && S.joined) sync('sync').catch(function () {}); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') { queueLayout(); if (S.joined) sync('sync').catch(function () {}); }
+    });
 
     var sy = null;
     d.addEventListener('touchstart', function (e) {
-      if (!mobile() || e.touches.length !== 1) { sy = null; return; }
+      if (!inline() || e.touches.length !== 1) { sy = null; return; }
       var sc = e.target.closest('.vc-controls, .vc-peers, .vc-log');
       if (sc && sc.scrollTop > 0) { sy = null; return; }
       sy = e.touches[0].clientY;
@@ -796,11 +884,10 @@
       navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
     }
   }
-  function bindRange(sel, out, prop, fmt, after) {
-    var r = $(sel);
-    r.addEventListener('input', function () {
+  function bindRange(sel, out, prop, after) {
+    $(sel).addEventListener('input', function () {
       S.cfg[prop] = Number(this.value);
-      $(out).textContent = fmt(this.value);
+      $(out).textContent = this.value + '%';
       saveCfg(); after();
     });
   }
@@ -824,20 +911,10 @@
     S.open = !!v;
     var d = $('#vcDock');
     if (d) d.classList.toggle('is-open', S.open);
-    document.body.classList.toggle('vc-open', S.open && S.joined);
-    measure();
+    document.body.classList.toggle('vc-open', S.open && S.joined && !inline());
     paintFab();
-  }
-  function measure() {
-    var h = VV ? VV.height : window.innerHeight;
-    var top = VV ? VV.offsetTop : 0;
-    var kb = Math.max(0, Math.round(window.innerHeight - h - top));
-    var form = $('#chatForm'), dock = $('#vcDock');
-    var root = document.documentElement;
-    root.style.setProperty('--vc-vh', Math.round(h) + 'px');
-    root.style.setProperty('--vc-kb', kb + 'px');
-    root.style.setProperty('--vc-composer', (form ? form.offsetHeight : 112) + 'px');
-    root.style.setProperty('--vc-dock', (dock && S.open ? dock.offsetHeight : 0) + 'px');
+    queueLayout();
+    if (S.open) { var c = $('.vc-controls'); if (c) c.scrollTop = 0; }
   }
   function syncInputs() {
     $('#vcGain').value = S.cfg.micGain; $('#vcGainOut').textContent = S.cfg.micGain + '%';
@@ -864,12 +941,11 @@
     $('#vcTest').classList.toggle('on', !!S.testing);
     $('#vcUnblock').hidden = !S.blocked;
     $('#vcLive').classList.toggle('on', S.joined);
-    var gate = $('#vcGate');
-    gate.textContent = !S.joined ? 'не в комнате' : S.muted ? 'микрофон выключен'
+    $('#vcGate').textContent = !S.joined ? 'не в комнате' : S.muted ? 'микрофон выключен'
       : S.cfg.pttOn ? (S.pttHeld ? 'в эфире' : 'рация: ожидание')
       : S.cfg.vadOn ? (live ? 'голос активен' : 'тишина') : 'открытый микрофон';
-    var ring = $('#vcSelfRing');
-    ring.textContent = S.joined ? 'Ваш микрофон · @' + S.name : 'Ваш микрофон';
+    $('#vcSelfRing').textContent = S.joined ? 'Ваш микрофон · @' + S.name : 'Ваш микрофон';
+    queueLayout();
   }
   function paintFab() {
     var f = $('#vcFab'); if (!f) return;
@@ -878,7 +954,13 @@
     $('#vcFabTxt').textContent = S.joining ? 'Подключение…' : S.joined ? (S.muted ? 'Микрофон выкл.' : 'В эфире') : 'Голос';
     f.classList.toggle('is-live', S.joined);
     f.classList.toggle('is-busy', S.joining);
-    f.title = S.joined ? 'Показать или свернуть голосовую панель' : 'Войти в голосовую комнату';
+    var mic = $('#vcFabMic');
+    mic.hidden = !S.joined;
+    mic.textContent = S.muted ? '🔇' : '🎙';
+    mic.classList.toggle('off', S.muted);
+    mic.title = S.muted ? 'Включить микрофон' : 'Выключить микрофон';
+    $('#vcFabMain').title = S.joined ? 'Показать или свернуть голосовую панель' : 'Войти в голосовую комнату';
+    queueLayout();
   }
   function paintStat() {
     var box = $('#vcStat'); if (!box) return;
@@ -886,15 +968,15 @@
     var connected = ids.filter(function (id) { return S.peers[id].state === 'connected'; });
     var rtt = connected.length ? connected.reduce(function (a, id) { return a + (S.peers[id].rtt || 0); }, 0) / connected.length : 0;
     box.innerHTML = '';
-    var s1 = el('span'); s1.appendChild(document.createTextNode('Статус: '));
-    s1.appendChild(el('b', null, S.joined ? (connected.length ? 'на связи' : 'ожидание участников') : 'не в комнате'));
-    var s2 = el('span'); s2.appendChild(document.createTextNode('Участников: '));
-    s2.appendChild(el('b', null, String(connected.length)));
-    var s3 = el('span'); s3.appendChild(document.createTextNode('Задержка: '));
-    s3.appendChild(el('b', null, rtt ? Math.round(rtt * 1000) + ' мс' : '—'));
-    var s4 = el('span'); s4.appendChild(document.createTextNode('Канал: '));
-    s4.appendChild(el('b', null, (S.ice && S.ice.length > 1) ? 'STUN + TURN' : 'STUN'));
-    box.appendChild(s1); box.appendChild(s2); box.appendChild(s3); box.appendChild(s4);
+    [['Статус: ', S.joined ? (connected.length ? 'на связи' : 'ожидание участников') : 'не в комнате'],
+     ['Участников: ', String(connected.length)],
+     ['Задержка: ', rtt ? Math.round(rtt * 1000) + ' мс' : '—'],
+     ['Канал: ', (S.ice && S.ice.length > 1) ? 'STUN + TURN' : 'STUN']].forEach(function (p) {
+      var s = el('span');
+      s.appendChild(document.createTextNode(p[0]));
+      s.appendChild(el('b', null, p[1]));
+      box.appendChild(s);
+    });
     paintFab();
   }
   function renderPeers() {
@@ -951,16 +1033,46 @@
     renderPeers();
     paintStat();
     paintFab();
-    measure();
+
+    try { MQ = window.matchMedia('(max-width: 860px), (hover: none) and (pointer: coarse)'); } catch (e) { MQ = null; }
+    placeDock();
+    if (MQ) {
+      if (MQ.addEventListener) MQ.addEventListener('change', placeDock);
+      else if (MQ.addListener) MQ.addListener(placeDock);
+    }
+    window.addEventListener('resize', function () { placeDock(); queueLayout(); });
+    window.addEventListener('orientationchange', function () { setTimeout(function () { placeDock(); layout(); }, 280); });
+    if (VV) { VV.addEventListener('resize', queueLayout); VV.addEventListener('scroll', queueLayout); }
+    if (window.ResizeObserver) {
+      RO = new ResizeObserver(queueLayout);
+      var f = $('#chatForm'); if (f) RO.observe(f);
+      var h = document.querySelector('.chat-header'); if (h) RO.observe(h);
+    }
+    var mi = $('#messageInput');
+    if (mi) {
+      mi.addEventListener('focus', function () { setTimeout(queueLayout, 320); });
+      mi.addEventListener('blur', function () { setTimeout(queueLayout, 320); });
+    }
+    var cf = $('#chatForm');
+    if (cf) cf.addEventListener('submit', function () { setTimeout(queueLayout, 80); });
+
+    layout();
     if (!S.raf) S.raf = requestAnimationFrame(meterLoop);
-    window.addEventListener('resize', measure);
-    if (VV) { VV.addEventListener('resize', measure); VV.addEventListener('scroll', measure); }
+
     var tries = 0;
     var wait = setInterval(function () {
       tries++;
-      measure();
-      if (api()) { clearInterval(wait); startWatch(); logLine('Голосовая комната готова', 'ok'); }
-      else if (tries > 100) { clearInterval(wait); }
+      placeDock();
+      if (api()) {
+        clearInterval(wait);
+        S.ready = true;
+        layout();
+        startWatch();
+        logLine('Голосовая комната готова', 'ok');
+      } else if (tries > 150) {
+        clearInterval(wait);
+        S.ready = true; layout();
+      }
     }, 400);
   }
 
