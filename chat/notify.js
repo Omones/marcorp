@@ -1,8 +1,15 @@
-/* notify.js — email-уведомления и @упоминания для чата.
+/* notify.js — email-уведомления, @упоминания и синхронизация ника.
    Ни ключа, ни ссылки на Google-таблицу здесь нет:
-   адрес веб-приложения перехватывается у самого чата после входа. */
+   адрес веб-приложения перехватывается у самого чата после входа.
+   Подключается в <head> ДО основного скрипта чата. */
 (function () {
   'use strict';
+
+  /* --- 0. ник из регистрации подставляем чату ДО его запуска --- */
+  try {
+    var savedNick = localStorage.getItem('msNick');
+    if (savedNick) sessionStorage.setItem('chat_user_pure_name', savedNick);
+  } catch (e) {}
 
   var API = '', CHAT_NAME = '';
 
@@ -28,7 +35,6 @@
   XMLHttpRequest.prototype.open = function (m, u) { grabUrl(u); return _open.apply(this, arguments); };
   XMLHttpRequest.prototype.send = function (b) { grabBody(b); return _send.apply(this, arguments); };
 
-  /* запасной путь: ищем адрес в журнале сетевых запросов браузера */
   function detectApi() {
     if (API) return API;
     try {
@@ -41,7 +47,7 @@
     return API;
   }
 
-  /* --- 2. запросы (FormData — как в рабочем коде чата) --- */
+  /* --- 2. запросы --- */
   function $(s) { return document.querySelector(s); }
 
   function parseReply(res) {
@@ -71,7 +77,6 @@
     if (!url) return Promise.reject(new Error('Адрес канала не перехвачен'));
     return fetch(url + query, { cache: 'no-store' }).then(parseReply);
   }
-
   function whenApi(cb, n) {
     n = n || 0;
     if (detectApi()) return cb();
@@ -96,6 +101,20 @@
 
   /* --- 3. интерфейс --- */
   function init() {
+    /* если чат успел стартовать со случайным ником — один раз перезапускаем */
+    try {
+      var saved = localStorage.getItem('msNick');
+      var badge = document.getElementById('myBadge');
+      var shown = badge ? (badge.textContent || '').trim() : '';
+      if (saved && shown && shown !== '...' && shown !== saved && !sessionStorage.getItem('msNickSync')) {
+        sessionStorage.setItem('msNickSync', '1');
+        sessionStorage.setItem('chat_user_pure_name', saved);
+        location.reload();
+        return;
+      }
+      sessionStorage.removeItem('msNickSync');
+    } catch (e) {}
+
     var st = document.createElement('style');
     st.textContent =
       '.ms-btn{margin:0 4px;padding:6px 12px;border:0;border-radius:6px;background:#2b6cb0;color:#fff;cursor:pointer;font-size:13px}' +
@@ -103,16 +122,19 @@
       '#msBar.ms-fixed{position:fixed;top:10px;right:10px;z-index:9998;display:flex;gap:6px}' +
       '#msOverlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:9999}' +
       '#msOverlay[hidden]{display:none}' +
-      '#msBox{background:#fff;color:#222;padding:22px;border-radius:12px;max-width:430px;width:92%;font:14px/1.5 Arial,sans-serif;max-height:85vh;overflow:auto}' +
+      '#msBox{background:#fff;color:#222;padding:22px;border-radius:12px;max-width:470px;width:92%;font:14px/1.5 Arial,sans-serif;max-height:85vh;overflow:auto}' +
       '#msBox h3{margin:0 0 14px}' +
       '#msBox label{display:block;margin-bottom:12px}' +
       '#msBox input[type=email],#msBox input[type=text]{width:100%;padding:8px;margin-top:4px;box-sizing:border-box;border:1px solid #ccc;border-radius:6px}' +
       '.ms-chk{display:flex!important;gap:8px;align-items:center}' +
       '.ms-hint{color:#888;font-size:12px;margin:6px 0}' +
       '.ms-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}' +
-      '.ms-row button{padding:8px 14px;border:0;border-radius:6px;background:#2b6cb0;color:#fff;cursor:pointer}' +
+      '.ms-row button{padding:8px 14px;border:0;border-radius:6px;background:#2b6cb0;color:#fff;cursor:pointer;font-size:13px}' +
       '.ms-row button.ms-gray{background:#e2e8f0;color:#222}' +
       '#msMsg{margin-top:10px;font-size:13px;word-break:break-word}' +
+      '#msDiag{margin-top:12px;font:12px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;background:#f4f4f5;' +
+      'border-radius:8px;padding:10px;max-height:280px;overflow:auto}' +
+      '#msDiag[hidden]{display:none}' +
       '.ms-u{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #eee}' +
       '.ms-u b{flex:1}.ms-u small{color:#999}' +
       '.ms-u button{padding:5px 10px;border:0;border-radius:6px;background:#e2e8f0;color:#222;cursor:pointer;font-size:12px}' +
@@ -136,12 +158,14 @@
           '<label>Email<input id="msEmail" type="email" placeholder="you@mail.ru"></label>' +
           '<label>Ник для @упоминаний<input id="msNick" type="text" placeholder="например, ivan"></label>' +
           '<label class="ms-chk"><input id="msAll" type="checkbox"> уведомлять обо всех новых сообщениях</label>' +
-          '<p class="ms-hint">Подписка включается сразу, письмо подтверждения не требуется. ' +
-          'Упоминания через @ник приходят всегда. Ник должен совпадать с вашим именем в чате.</p>' +
+          '<p class="ms-hint">Подписка включается сразу. После сохранения ваш ник в чате станет таким же, ' +
+          'как здесь, и страница перезагрузится. Упоминания через @ник приходят всегда.</p>' +
           '<div class="ms-row"><button id="msSave" type="button">Подписаться</button>' +
+          '<button id="msTest" type="button" class="ms-gray">Тест письма</button>' +
+          '<button id="msDiagBtn" type="button" class="ms-gray">Диагностика</button>' +
           '<button id="msOff" type="button" class="ms-gray">Отключить</button>' +
           '<button class="ms-gray ms-close" type="button">Закрыть</button></div>' +
-          '<div id="msMsg"></div>' +
+          '<div id="msMsg"></div><div id="msDiag" hidden></div>' +
         '</div>' +
         '<div id="msUsers" hidden><h3>Зарегистрированные участники</h3><div id="msList">Загрузка…</div>' +
           '<div class="ms-row"><button class="ms-gray ms-close" type="button">Закрыть</button></div></div>' +
@@ -152,8 +176,10 @@
     $('#msUsersBtn').onclick = function () { open('users'); };
     ov.onclick = function (e) { if (e.target === ov) ov.hidden = true; };
     ov.querySelectorAll('.ms-close').forEach(function (b) { b.onclick = function () { ov.hidden = true; }; });
-    $('#msSave').onclick = save;
-    $('#msOff').onclick  = off;
+    $('#msSave').onclick    = save;
+    $('#msOff').onclick     = off;
+    $('#msTest').onclick    = testMail;
+    $('#msDiagBtn').onclick = diagnostics;
 
     document.addEventListener('click', function (e) {
       var m = e.target.closest && e.target.closest('.ms-mention');
@@ -210,6 +236,7 @@
       $('#msNick').value  = myNick();
       $('#msAll').checked = localStorage.getItem('msAll') === '1';
       $('#msMsg').textContent = '';
+      $('#msDiag').hidden = true;
     } else loadUsers();
   }
 
@@ -220,30 +247,99 @@
     post({ action: 'subscribe', email: email, nick: nick, all: all, key: currentKey() })
       .then(function (r) {
         if (r.status !== 'success') { msg.textContent = '⚠ ' + (r.error || 'Неизвестный ответ сервера'); return; }
+        if (!r.token) {
+          msg.textContent = '⚠ Сервер ответил в старом формате: подписка НЕ сохранена. '
+                          + 'Переопубликуйте Apps Script новой версией.';
+          return;
+        }
         localStorage.setItem('msMail', email);
         localStorage.setItem('msNick', nick);
         localStorage.setItem('msAll', all);
-        localStorage.setItem('msToken', r.token || '');
+        localStorage.setItem('msToken', r.token);
+        try { sessionStorage.setItem('chat_user_pure_name', nick); } catch (e) {}
         refresh();
-        msg.textContent = '✔ Готово! Уведомления включены для @' + nick;
+        msg.textContent = '✔ Сохранено. Ник в чате меняется на @' + nick + ', страница перезагрузится…';
+        setTimeout(function () { location.reload(); }, 1300);
       })
       .catch(function (err) { msg.textContent = '⚠ ' + explain(err); console.error('subscribe:', err); });
   }
+
   function off() {
     var token = localStorage.getItem('msToken'), msg = $('#msMsg');
     var done = function () {
       localStorage.removeItem('msMail'); localStorage.removeItem('msToken');
-      refresh(); msg.textContent = '✔ Уведомления отключены';
+      refresh(); msg.textContent = '✔ Уведомления отключены (ник в чате сохранён)';
     };
     if (token) post({ action: 'unsubscribe', token: token }).then(done).catch(done);
     else done();
+  }
+
+  function testMail() {
+    var msg = $('#msMsg');
+    var email = localStorage.getItem('msMail') || $('#msEmail').value.trim();
+    if (!email) { msg.textContent = 'Сначала укажите email.'; return; }
+    msg.textContent = 'Отправляю тестовое письмо на ' + email + '…';
+    post({ action: 'testmail', email: email })
+      .then(function (r) {
+        msg.textContent = r.status === 'success'
+          ? '✔ Письмо отправлено (остаток квоты: ' + r.quota + '). Проверьте входящие и папку «Спам».'
+          : '⚠ ' + r.error;
+      })
+      .catch(function (err) { msg.textContent = '⚠ ' + explain(err); });
+  }
+
+  function diagnostics() {
+    var box = $('#msDiag'), msg = $('#msMsg');
+    box.hidden = false; box.textContent = 'Запрос диагностики…'; msg.textContent = '';
+    getJson('?action=diag').then(function (r) {
+      if (!r || !r.version) {
+        box.textContent = '⚠ Сервер отвечает в СТАРОМ формате (нет поля version).\n'
+                        + 'Значит Apps Script не переопубликован новой версией.\n'
+                        + 'Развернуть → Управление развёртываниями → ✏️ → Новая версия → Развернуть.';
+        return;
+      }
+      var L = [];
+      L.push('Версия сервера: ' + r.version);
+      L.push('Первый лист (сообщения): ' + r.firstSheet);
+      L.push('Лист Subscribers: ' + (r.subsSheet ? 'есть' : 'НЕТ — подписки не сохранялись'));
+      L.push('Ключ: ' + r.keyInfo);
+      L.push('Квота писем: ' + (r.quota === -1
+        ? 'не читается — нет разрешения на почту, запустите testMail() в редакторе'
+        : r.quota + ' писем на сегодня'));
+      L.push('Подписчиков: ' + (r.users ? r.users.length : 0));
+      (r.users || []).forEach(function (u) {
+        L.push('  @' + u.nick + ' [' + u.status + '] все сообщения: ' + (u.all ? 'да' : 'нет') + ' ' + u.email);
+      });
+      if (r.lastNotify) {
+        L.push('');
+        L.push('Последнее сообщение: ' + (r.lastNotify.time || ''));
+        L.push('  от: ' + r.lastNotify.sender + ' | текст: ' + r.lastNotify.text);
+        L.push('  упоминания: ' + JSON.stringify(r.lastNotify.mentions || []));
+        L.push('  активных подписчиков: ' + r.lastNotify.active + ', отправлено: ' + r.lastNotify.sent);
+        (r.lastNotify.notes || []).forEach(function (n) { L.push('  → ' + n); });
+        if (r.lastNotify.error) L.push('  ОШИБКА: ' + r.lastNotify.error);
+      } else {
+        L.push('');
+        L.push('Сообщений через новый код ещё не проходило.');
+      }
+      if (r.log && r.log.length) {
+        L.push('');
+        L.push('Журнал отправок:');
+        r.log.forEach(function (s) { L.push('  ' + s); });
+      }
+      box.textContent = L.join('\n');
+    }).catch(function (err) { box.textContent = '⚠ ' + explain(err); });
   }
 
   function loadUsers() {
     var box = $('#msList');
     box.textContent = 'Загрузка…';
     getJson('?action=users').then(function (r) {
-      if (!r.users || !r.users.length) { box.textContent = 'Пока никто не зарегистрирован.'; return; }
+      if (!r.users) {
+        box.textContent = '⚠ Сервер отвечает в старом формате — переопубликуйте скрипт новой версией.';
+        return;
+      }
+      if (!r.users.length) { box.textContent = 'Пока никто не зарегистрирован.'; return; }
       box.innerHTML = '';
       r.users.forEach(function (u) {
         var row = document.createElement('div'); row.className = 'ms-u';
