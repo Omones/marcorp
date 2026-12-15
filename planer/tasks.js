@@ -2,6 +2,7 @@ let currentTasks = [];
 let archivedTasks = [];
 let activeTab = 'active';
 let activeTaskId = null;
+let activeTaskFixedIndex = -1; // Фиксируем позицию открытой задачи
 let playedDeadlines = new Set();
 
 /* Палитра */
@@ -126,7 +127,17 @@ function sortAndRenderTasks() {
     if (activeTab === 'archive') { renderTasks(); return; }
 
     const sortBy = document.getElementById('sortSelect').value;
-    const activeIndex = activeTaskId != null ? currentTasks.findIndex(t => String(t.id) === String(activeTaskId)) : -1;
+
+    // Если есть открытая задача — фиксируем её позицию
+    if (activeTaskId != null && activeTaskFixedIndex < 0) {
+        activeTaskFixedIndex = currentTasks.findIndex(t => String(t.id) === String(activeTaskId));
+    }
+
+    const activeTask = activeTaskId != null
+        ? currentTasks.find(t => String(t.id) === String(activeTaskId))
+        : null;
+
+    const fixedIndex = activeTaskFixedIndex;
 
     const toSort = currentTasks.slice();
     toSort.sort((a, b) => {
@@ -146,14 +157,12 @@ function sortAndRenderTasks() {
         return 0;
     });
 
-    if (activeIndex >= 0 && activeTaskId != null) {
-        const activeTask = currentTasks.find(t => String(t.id) === String(activeTaskId));
-        if (activeTask) {
-            const idxInSorted = toSort.findIndex(t => String(t.id) === String(activeTaskId));
-            if (idxInSorted >= 0) toSort.splice(idxInSorted, 1);
-            const insertAt = Math.min(activeIndex, toSort.length);
-            toSort.splice(insertAt, 0, activeTask);
-        }
+    // Возвращаем активную задачу на зафиксированную позицию
+    if (activeTask && fixedIndex >= 0) {
+        const idxInSorted = toSort.findIndex(t => String(t.id) === String(activeTaskId));
+        if (idxInSorted >= 0) toSort.splice(idxInSorted, 1);
+        const insertAt = Math.min(fixedIndex, toSort.length);
+        toSort.splice(insertAt, 0, activeTask);
     }
 
     currentTasks = toSort;
@@ -222,8 +231,15 @@ function renderTasks() {
             if (card.classList.contains('active') && (e.target.closest('.editable-title') || e.target.closest('.editable-desc') || e.target.closest('.checkbox-custom-label'))) return;
             const wasActive = card.classList.contains('active');
             
-            if (!wasActive) { card.classList.add('active'); activeTaskId = task.id; }
-            else { activeTaskId = null; sortAndRenderTasks(); }
+            if (!wasActive) {
+                card.classList.add('active');
+                activeTaskId = task.id;
+                activeTaskFixedIndex = currentTasks.findIndex(t => String(t.id) === String(task.id));
+            } else {
+                activeTaskId = null;
+                activeTaskFixedIndex = -1;
+                sortAndRenderTasks();
+            }
         };
 
         const localDeadline = task.deadline ? task.deadline.replace(' ', 'T').substring(0, 16) : '';
@@ -326,7 +342,8 @@ function switchTab(tab) {
     activeTab = tab;
     document.getElementById('tab-active').classList.toggle('active', tab === 'active');
     document.getElementById('tab-archive').classList.toggle('active', tab === 'archive');
-    activeTaskId = null; 
+    activeTaskId = null;
+    activeTaskFixedIndex = -1;
     sortAndRenderTasks();
 }
 
@@ -485,6 +502,7 @@ function scrollToNextOverdue() {
             card.scrollIntoView({ behavior: 'smooth', block: 'center' });
             card.classList.add('active');
             activeTaskId = parseInt(card.dataset.taskId);
+            activeTaskFixedIndex = currentTasks.findIndex(t => String(t.id) === String(activeTaskId));
             break;
         }
     }
@@ -492,7 +510,6 @@ function scrollToNextOverdue() {
 window.addEventListener('scroll', updateScrollDownHint, { passive: true });
 window.addEventListener('resize', updateScrollDownHint);
 
-/* ОБНОВЛЕНИЕ ВРЕМЕНИ КАЖДУЮ МИНУТУ ДЛЯ ПРОВЕРКИ ПРОСРОЧКИ */
 setInterval(() => {
     if (activeTab !== 'active') return;
     const now = new Date();
