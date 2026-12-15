@@ -157,8 +157,8 @@ function clearCommentDeadline(taskId, commentUid) {
     apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'set_deadline', comment_uid: commentUid, comment_deadline: null });
 }
 
-/* Дебаунс для updateCommentText */
-const pendingTextTimers = {};
+/* Очередь неотправленных текстов (для beforeunload / sendBeacon) */
+const unsentCommentEdits = new Map(); // key: `${taskId}_${commentUid}` -> payload
 
 function updateCommentText(taskId, commentUid, el) {
     const task = currentTasks.find(t => String(t.id) === String(taskId));
@@ -173,25 +173,33 @@ function updateCommentText(taskId, commentUid, el) {
                      .replace(/ on\w+='[^']*'/gi, '');
     if (!newHtml && !c.audio) { el.innerHTML = c.text || ''; return; }
 
-    // Применяем локально сразу + помечаем как изменённый
     c.text = newHtml;
     c._dirtyText = true;
 
-    // Дебаунс отправки
+    const payload = {
+        _method: 'PUT',
+        token: AUTH_TOKEN,
+        spreadsheetId: SPREADSHEET_ID,
+        id: taskId,
+        comment_action: 'edit_text',
+        comment_uid: commentUid,
+        comment_text: newHtml
+    };
     const key = `${taskId}_${commentUid}`;
-    if (pendingTextTimers[key]) clearTimeout(pendingTextTimers[key]);
-    pendingTextTimers[key] = setTimeout(() => {
-        delete pendingTextTimers[key];
-        const taskObj = currentTasks.find(t => String(t.id) === String(taskId));
-        const cObj = taskObj && taskObj.comments ? taskObj.comments.find(x => x.uid === commentUid) : null;
-        if (cObj) delete cObj._dirtyText;
-        apiWrite(taskId, 'PUT', {
-            id: taskId,
-            comment_action: 'edit_text',
-            comment_uid: commentUid,
-            comment_text: newHtml
-        });
-    }, 300);
+    unsentCommentEdits.set(key, payload);
+
+    // Отправляем немедленно (без дебаунса)
+    apiWrite(taskId, 'PUT', {
+        id: taskId,
+        comment_action: 'edit_text',
+        comment_uid: commentUid,
+        comment_text: newHtml
+    }).then(() => {
+        // Убираем из очереди неотправленных, если за это время не появилось новое
+        const cur = unsentCommentEdits.get(key);
+        if (cur && cur.comment_text === newHtml) unsentCommentEdits.delete(key);
+        delete c._dirtyText;
+    }).catch(err => console.error('edit_text error', err));
 }
 
 function addComment(taskId) {
@@ -246,6 +254,30 @@ function deleteComment(taskId, commentUid) {
     updateCardOverdueState(taskId);
     apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'delete', comment_uid: commentUid });
 }
+
+/* При закрытии/сворачивании вкладки — досылаем неотправленное через sendBeacon */
+function flushUnsentCommentEdits() {
+    if (unsentCommentEdits.size === 0) return;
+    unsentCommentEdits.forEach(payload => {
+        try {
+            const blob = new Blob([JSON.stringify(payload)], { type: 'text/plain;charset=utf-8' });
+            navigator.sendBeacon(DEPLOYMENT_URL, blob);
+        } catch (e) {}
+    });
+    unsentCommentEdits.clear();
+}
+
+window.addEventListener('beforeunload', (e) => {
+    if (unsentCommentEdits.size > 0) {
+        flushUnsentCommentEdits();
+        e.preventDefault();
+        e.returnValue = '';
+    }
+});
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushUnsentCommentEdits();
+});
 
 /* Кастомный пикер */
 let cpState = null;
