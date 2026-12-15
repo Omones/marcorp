@@ -245,7 +245,7 @@ function addComment(taskId) {
         updateCardOverdueState(taskId);
     }
 
-    apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'add', comment_text: text, comment_deadline: commentDeadline });
+    apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'add', comment_text: text, comment_deadline: commentDeadline, comment_uid: tempUid });
 }
 
 function formatNowPretty() { const d = new Date(); const pad = n => String(n).padStart(2, '0'); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
@@ -626,7 +626,7 @@ function addAudioComment(taskId, base64) {
         updateCardOverdueState(taskId);
     }
 
-    apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'add', comment_text: '', comment_audio: base64, comment_deadline: commentDeadline });
+    apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'add', comment_text: '', comment_audio: base64, comment_deadline: commentDeadline, comment_uid: tempUid });
 }
 
 /* Старт */
