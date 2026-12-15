@@ -158,7 +158,7 @@ function clearCommentDeadline(taskId, commentUid) {
 }
 
 /* Очередь неотправленных текстов (для beforeunload / sendBeacon) */
-const unsentCommentEdits = new Map(); // key: `${taskId}_${commentUid}` -> payload
+const unsentCommentEdits = new Map();
 
 function updateCommentText(taskId, commentUid, el) {
     const task = currentTasks.find(t => String(t.id) === String(taskId));
@@ -188,18 +188,23 @@ function updateCommentText(taskId, commentUid, el) {
     const key = `${taskId}_${commentUid}`;
     unsentCommentEdits.set(key, payload);
 
-    // Отправляем немедленно (без дебаунса)
     apiWrite(taskId, 'PUT', {
         id: taskId,
         comment_action: 'edit_text',
         comment_uid: commentUid,
         comment_text: newHtml
-    }).then(() => {
-        // Убираем из очереди неотправленных, если за это время не появилось новое
+    }).then(res => {
+        if (res && res.error) {
+            alert('Ошибка сохранения комментария: ' + res.error);
+            return;
+        }
         const cur = unsentCommentEdits.get(key);
         if (cur && cur.comment_text === newHtml) unsentCommentEdits.delete(key);
         delete c._dirtyText;
-    }).catch(err => console.error('edit_text error', err));
+    }).catch(err => {
+        console.error('edit_text error', err);
+        alert('Сетевая ошибка при сохранении комментария');
+    });
 }
 
 function addComment(taskId) {
