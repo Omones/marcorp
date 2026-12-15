@@ -34,14 +34,24 @@ function toLocalInputValue(deadlineStr) {
     return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function stripCommentTags(s) {
+    return String(s || '')
+        .replace(/\s*\|\|AUDIO:[^|]*/g, '')
+        .replace(/\s*\|\|DEADLINE:[^|]*/g, '')
+        .replace(/\s*\|\|UID:[^|]*/g, '')
+        .trim();
+}
+
 function commentItemHtml(taskId, c, now) {
     const cDl = parseCommentDeadline(c.deadline);
     const cOverdue = cDl && cDl < now;
+    const displayText = stripCommentTags(c.text || '');
+
     let inner = `<div class="comment-content">`;
     inner += `<span class="comment-text" contenteditable="true"
                 onblur="updateCommentText('${taskId}', '${c.uid}', this)"
                 onkeydown="handleCommentTextKey(event, '${taskId}', '${c.uid}', this)"
-              >${c.text || ''}</span>`;
+              >${displayText}</span>`;
     inner += `<div class="comment-meta-row">`;
     inner += `<span class="comment-time">${c.time}</span>`;
     if (c.deadline) {
@@ -93,7 +103,8 @@ function updateCommentDom(taskId, commentUid) {
     el.classList.toggle('overdue', !!cOverdue);
 
     const txtEl = el.querySelector('.comment-text');
-    if (txtEl && txtEl.innerHTML !== (c.text || '')) txtEl.innerHTML = c.text || '';
+    const displayText = stripCommentTags(c.text || '');
+    if (txtEl && txtEl.innerHTML !== displayText) txtEl.innerHTML = displayText;
 
     let metaRow = el.querySelector('.comment-meta-row');
     if (metaRow) metaRow.remove();
@@ -135,7 +146,7 @@ function handleCommentTextKey(e, taskId, commentUid, el) {
     if (e.key === 'Escape') {
         const task = currentTasks.find(t => String(t.id) === String(taskId));
         const c = task && task.comments ? task.comments.find(x => x.uid === commentUid) : null;
-        if (c) el.innerHTML = c.text || '';
+        if (c) el.innerHTML = stripCommentTags(c.text || '');
         el.blur();
     }
 }
@@ -157,7 +168,6 @@ function clearCommentDeadline(taskId, commentUid) {
     apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'set_deadline', comment_uid: commentUid, comment_deadline: null });
 }
 
-/* Очередь неотправленных текстов (для beforeunload / sendBeacon) */
 const unsentCommentEdits = new Map();
 
 function updateCommentText(taskId, commentUid, el) {
@@ -167,11 +177,13 @@ function updateCommentText(taskId, commentUid, el) {
     if (!c) return;
 
     let newHtml = el.innerHTML.replace(/\r\n?/g, '\n').trim();
-    if (newHtml === (c.text || '')) return;
+    newHtml = stripCommentTags(newHtml);
+    const oldClean = stripCommentTags(c.text || '');
+    if (newHtml === oldClean) return;
     newHtml = newHtml.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-                     .replace(/ on\w+="[^"]*"/gi, '')
-                     .replace(/ on\w+='[^']*'/gi, '');
-    if (!newHtml && !c.audio) { el.innerHTML = c.text || ''; return; }
+                       .replace(/ on\w+="[^"]*"/gi, '')
+                       .replace(/ on\w+='[^']*'/gi, '');
+    if (!newHtml && !c.audio) { el.innerHTML = oldClean; return; }
 
     c.text = newHtml;
     c._dirtyText = true;
@@ -210,7 +222,7 @@ function updateCommentText(taskId, commentUid, el) {
 function addComment(taskId) {
     const input = document.getElementById(`c-input-${taskId}`);
     if (!input) return;
-    const text = input.innerHTML.trim();
+    const text = stripCommentTags(input.innerHTML);
     if (!text) return;
     input.innerHTML = '';
 
@@ -260,7 +272,6 @@ function deleteComment(taskId, commentUid) {
     apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'delete', comment_uid: commentUid });
 }
 
-/* При закрытии/сворачивании вкладки — досылаем неотправленное через sendBeacon */
 function flushUnsentCommentEdits() {
     if (unsentCommentEdits.size === 0) return;
     unsentCommentEdits.forEach(payload => {
@@ -284,7 +295,6 @@ document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushUnsentCommentEdits();
 });
 
-/* Кастомный пикер */
 let cpState = null;
 let activeTriggerInput = null;
 
@@ -516,7 +526,6 @@ function startEditCommentDeadline(taskId, commentUid, badgeEl) {
     cpState.isTemp = true;
 }
 
-/* Голос и Аудио */
 let speechRec = null, speechTaskId = null;
 function toggleSpeechToText(taskId) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -629,7 +638,6 @@ function addAudioComment(taskId, base64) {
     apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'add', comment_text: '', comment_audio: base64, comment_deadline: commentDeadline, comment_uid: tempUid });
 }
 
-/* Старт */
 (async function boot() {
     if (!SPREADSHEET_ID || !DEPLOYMENT_URL) await askForSpreadsheetId();
     initSidebarPalette(); initCalendar();
