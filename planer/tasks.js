@@ -2,7 +2,7 @@ let currentTasks = [];
 let archivedTasks = [];
 let activeTab = 'active';
 let activeTaskId = null;
-let activeTaskFixedIndex = -1; // Фиксируем позицию открытой задачи
+let activeTaskFixedIndex = -1;
 let playedDeadlines = new Set();
 
 /* Палитра */
@@ -66,9 +66,26 @@ function openPalettePortal(ev, taskId) {
 function mergeComments(localComments, serverComments) {
     const local = Array.isArray(localComments) ? localComments : [];
     const server = Array.isArray(serverComments) ? serverComments : [];
-    const serverUids = new Set(server.map(c => c.uid));
-    const pendingLocal = local.filter(c => c.id < 0 && !serverUids.has(c.uid));
-    return server.concat(pendingLocal);
+    const serverByUid = new Map(server.map(c => [c.uid, c]));
+    const result = [];
+
+    // Сначала идут серверные, но для тех, у кого есть локальное изменение текста (pending),
+    // берём локальный текст
+    server.forEach(sc => {
+        const lc = local.find(x => x.uid === sc.uid);
+        if (lc && lc._dirtyText) {
+            result.push(Object.assign({}, sc, { text: lc.text }));
+        } else {
+            result.push(sc);
+        }
+    });
+
+    // Добавляем локальные временные (id < 0), которых нет на сервере
+    local.forEach(lc => {
+        if (lc.id < 0 && !serverByUid.has(lc.uid)) result.push(lc);
+    });
+
+    return result;
 }
 
 function mergeTask(localTask, serverTask) {
@@ -128,7 +145,6 @@ function sortAndRenderTasks() {
 
     const sortBy = document.getElementById('sortSelect').value;
 
-    // Если есть открытая задача — фиксируем её позицию
     if (activeTaskId != null && activeTaskFixedIndex < 0) {
         activeTaskFixedIndex = currentTasks.findIndex(t => String(t.id) === String(activeTaskId));
     }
@@ -157,7 +173,6 @@ function sortAndRenderTasks() {
         return 0;
     });
 
-    // Возвращаем активную задачу на зафиксированную позицию
     if (activeTask && fixedIndex >= 0) {
         const idxInSorted = toSort.findIndex(t => String(t.id) === String(activeTaskId));
         if (idxInSorted >= 0) toSort.splice(idxInSorted, 1);
@@ -193,6 +208,19 @@ function renderTasks() {
     if (activeInput && activeInput.classList.contains('comment-input')) {
         savedInputTaskId = parseInt(activeInput.id.replace('c-input-', ''));
         savedCommentText = activeInput.innerHTML;
+    }
+
+    // Сохраняем фокус в редактируемом комментарии
+    let focusedCommentInfo = null;
+    if (activeInput && activeInput.classList && activeInput.classList.contains('comment-text')) {
+        const item = activeInput.closest('.comment-item');
+        const card = activeInput.closest('.task-card');
+        if (item && card) {
+            focusedCommentInfo = {
+                taskId: card.dataset.taskId,
+                commentUid: item.dataset.commentUid
+            };
+        }
     }
 
     const container = document.getElementById('taskList');
@@ -313,6 +341,26 @@ function renderTasks() {
             }
         }
     });
+
+    // Восстанавливаем фокус в редактируемом комментарии
+    if (focusedCommentInfo) {
+        const card = document.querySelector(`.task-card[data-task-id="${focusedCommentInfo.taskId}"]`);
+        if (card) {
+            const item = card.querySelector(`.comment-item[data-comment-uid="${focusedCommentInfo.commentUid}"]`);
+            if (item) {
+                const txt = item.querySelector('.comment-text');
+                if (txt) {
+                    txt.focus();
+                    const range = document.createRange();
+                    const sel = window.getSelection();
+                    range.selectNodeContents(txt);
+                    range.collapse(false);
+                    sel.removeAllRanges();
+                    sel.addRange(range);
+                }
+            }
+        }
+    }
 
     // FLIP Animation
     document.querySelectorAll('.task-card').forEach(card => {
