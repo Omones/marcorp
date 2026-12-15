@@ -157,6 +157,9 @@ function clearCommentDeadline(taskId, commentUid) {
     apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'set_deadline', comment_uid: commentUid, comment_deadline: null });
 }
 
+/* Дебаунс для updateCommentText */
+const pendingTextTimers = {};
+
 function updateCommentText(taskId, commentUid, el) {
     const task = currentTasks.find(t => String(t.id) === String(taskId));
     if (!task || !task.comments) return;
@@ -169,8 +172,26 @@ function updateCommentText(taskId, commentUid, el) {
                      .replace(/ on\w+="[^"]*"/gi, '')
                      .replace(/ on\w+='[^']*'/gi, '');
     if (!newHtml && !c.audio) { el.innerHTML = c.text || ''; return; }
+
+    // Применяем локально сразу + помечаем как изменённый
     c.text = newHtml;
-    apiWrite(taskId, 'PUT', { id: taskId, comment_action: 'edit_text', comment_uid: commentUid, comment_text: newHtml });
+    c._dirtyText = true;
+
+    // Дебаунс отправки
+    const key = `${taskId}_${commentUid}`;
+    if (pendingTextTimers[key]) clearTimeout(pendingTextTimers[key]);
+    pendingTextTimers[key] = setTimeout(() => {
+        delete pendingTextTimers[key];
+        const taskObj = currentTasks.find(t => String(t.id) === String(taskId));
+        const cObj = taskObj && taskObj.comments ? taskObj.comments.find(x => x.uid === commentUid) : null;
+        if (cObj) delete cObj._dirtyText;
+        apiWrite(taskId, 'PUT', {
+            id: taskId,
+            comment_action: 'edit_text',
+            comment_uid: commentUid,
+            comment_text: newHtml
+        });
+    }, 300);
 }
 
 function addComment(taskId) {
@@ -577,7 +598,6 @@ function addAudioComment(taskId, base64) {
     initSidebarPalette(); initCalendar();
     await loadPeriods(); await loadTasks();
 
-    // Фоновый автоопрос
     let lastPoll = Date.now();
     setInterval(() => {
         if (document.visibilityState !== 'visible') return;
