@@ -28,11 +28,15 @@
       --radius: 16px;
       --radius-sm: 10px;
       --container: 1200px;
+      --header-h: 72px;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
-    html { scroll-behavior: smooth; }
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: var(--header-h);
+    }
 
     body {
       background: var(--bg);
@@ -82,6 +86,7 @@
       position: sticky;
       top: 0;
       z-index: 100;
+      height: var(--header-h);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
       background: rgba(10, 10, 12, 0.72);
@@ -92,7 +97,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      height: 72px;
+      height: 100%;
       gap: 24px;
     }
 
@@ -430,9 +435,7 @@
 
     .card:hover .card-cta { gap: 12px; }
 
-    .card--soon {
-      opacity: 0.78;
-    }
+    .card--soon { opacity: 0.78; }
 
     .card--soon:hover {
       opacity: 0.95;
@@ -470,7 +473,6 @@
     .split + .split { margin-top: 40px; }
 
     .split.reverse { grid-template-columns: 1fr 1.1fr; }
-
     .split.reverse .split-media { order: 2; }
 
     .split-media {
@@ -659,10 +661,7 @@
       margin-bottom: 32px;
     }
 
-    .footer-brand {
-      max-width: 320px;
-    }
-
+    .footer-brand { max-width: 320px; }
     .footer-brand .logo-text { font-size: 16px; }
 
     .footer-brand p {
@@ -699,24 +698,29 @@
       color: var(--text-mute);
     }
 
-    /* ===== Modal (PDF) ===== */
+    /* ===== Modal (PDF) — плавная версия ===== */
     .modal {
-      display: none;
       position: fixed;
+      inset: 0;
       z-index: 1000;
-      left: 0;
-      top: 0;
-      width: 100%;
-      height: 100%;
-      background-color: rgba(5, 5, 7, 0.88);
-      backdrop-filter: blur(6px);
-      justify-content: center;
+      display: flex;
       align-items: center;
+      justify-content: center;
+      background: rgba(5, 5, 7, 0.86);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
       opacity: 0;
-      transition: opacity 0.4s cubic-bezier(0.25, 1, 0.5, 1);
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.28s ease, visibility 0s linear 0.28s;
     }
 
-    .modal.show { display: flex; opacity: 1; }
+    .modal.show {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition: opacity 0.28s ease, visibility 0s linear 0s;
+    }
 
     .modal-content {
       position: relative;
@@ -724,19 +728,20 @@
       height: 85%;
       min-width: 300px;
       min-height: 200px;
-      background-color: #111116;
+      background: #111116;
       border: 1px solid var(--border-strong);
       border-radius: var(--radius);
       box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7), 0 0 40px rgba(215, 20, 42, 0.15);
       overflow: hidden;
-      transform: scale(0.97);
-      clip-path: inset(10% 10% 10% 10%);
-      transition: transform 0.4s cubic-bezier(0.25, 1, 0.5, 1), clip-path 0.4s cubic-bezier(0.25, 1, 0.5, 1);
+      transform: translateY(12px) scale(0.98);
+      opacity: 0;
+      will-change: transform, opacity;
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s ease;
     }
 
     .modal.show .modal-content {
-      transform: scale(1);
-      clip-path: inset(0% 0% 0% 0%);
+      transform: translateY(0) scale(1);
+      opacity: 1;
     }
 
     .modal-content iframe {
@@ -801,13 +806,14 @@
     }
 
     @media (max-width: 600px) {
-      .site-header .container { height: 64px; }
+      :root { --header-h: 64px; }
       section { padding: 72px 0; }
       .hero { padding: 90px 0 70px; }
       .hero-actions { flex-direction: column; }
       .hero-actions .btn { width: 100%; }
       .card-media { height: 110px; }
       .contact-card { padding: 24px; }
+      .modal-content { width: 94%; height: 88%; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -844,7 +850,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <span class="dot"></span>
-          Медицинские технологии · Томск
+          Медицинские технологии
         </div>
         <h1>МАРКОРП</h1>
         <p class="hero-sub">Современные решения в медицине</p>
@@ -860,7 +866,7 @@
   <section id="products">
     <div class="container">
       <div class="section-head">
-        <div class="section-kicker">01 — Продукция</div>
+        <div class="section-kicker">Продукция</div>
         <h2 class="section-title">Медицинские изделия</h2>
         <p class="section-desc">ООО «МАРКОРП» является официальным дистрибьютором отечественных производителей различных медицинских изделий для травматологии и ортопедии, онкологии, нейрохирургии, стоматологии и челюстно-лицевой хирургии.</p>
       </div>
@@ -915,7 +921,7 @@
   <section id="projects">
     <div class="container">
       <div class="section-head">
-        <div class="section-kicker">02 — Проекты</div>
+        <div class="section-kicker">Проекты</div>
         <h2 class="section-title">Проекты и прочие услуги</h2>
         <p class="section-desc">Производство, разработка и сопровождение — от БАДов и косметики до реабилитационных центров и ортопедических салонов.</p>
       </div>
@@ -973,7 +979,7 @@
   <section class="academy" id="academy">
     <div class="container">
       <div class="academy-content">
-        <div class="section-kicker">03 — Обучение</div>
+        <div class="section-kicker">Обучение</div>
         <h2>Академия тендерного сопровождения</h2>
         <p>Обучение и участие в госзакупках</p>
         <a class="btn btn-primary" href="#contacts">Узнать подробнее</a>
@@ -985,7 +991,7 @@
   <section id="services">
     <div class="container">
       <div class="section-head">
-        <div class="section-kicker">04 — Услуги</div>
+        <div class="section-kicker">Услуги</div>
         <h2 class="section-title">Что мы делаем</h2>
       </div>
 
@@ -1028,7 +1034,7 @@
   <section id="contacts">
     <div class="container">
       <div class="section-head">
-        <div class="section-kicker">05 — Контакты</div>
+        <div class="section-kicker">Контакты</div>
         <h2 class="section-title">Свяжитесь с нами</h2>
       </div>
 
@@ -1082,7 +1088,7 @@
   </footer>
 
   <!-- ===== PDF Modal ===== -->
-  <div id="pdfModal" class="modal">
+  <div id="pdfModal" class="modal" aria-hidden="true">
     <div class="modal-content">
       <span class="close-btn">&times;</span>
       <iframe id="pdfFrame" src="" frameborder="0"></iframe>
@@ -1100,7 +1106,51 @@
   <script src="wave-bg.js"></script>
 
   <script>
-    document.addEventListener('DOMContentLoaded', () => {
+    (function () {
+      'use strict';
+
+      /* ===== Плавный скролл по якорям (rAF, easeInOutCubic) ===== */
+      const headerH = () => {
+        const h = document.querySelector('.site-header');
+        return h ? h.offsetHeight : 0;
+      };
+
+      const easeInOutCubic = (t) =>
+        t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+      function smoothScrollTo(targetY, duration = 700) {
+        const startY = window.pageYOffset;
+        const delta = targetY - startY;
+        if (Math.abs(delta) < 2) return;
+
+        let startTime = null;
+
+        function step(ts) {
+          if (startTime === null) startTime = ts;
+          const elapsed = ts - startTime;
+          const progress = Math.min(elapsed / duration, 1);
+          const eased = easeInOutCubic(progress);
+          window.scrollTo(0, startY + delta * eased);
+          if (progress < 1) requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+      }
+
+      document.querySelectorAll('a[href^="#"]').forEach(link => {
+        link.addEventListener('click', (e) => {
+          const href = link.getAttribute('href');
+          if (!href || href === '#') return;
+          const target = document.querySelector(href);
+          if (!target) return;
+
+          e.preventDefault();
+          const y = target.getBoundingClientRect().top + window.pageYOffset - headerH() - 12;
+          smoothScrollTo(y, 700);
+          history.replaceState(null, '', href);
+        });
+      });
+
+      /* ===== PDF Modal ===== */
       const modal = document.getElementById('pdfModal');
       const content = modal.querySelector('.modal-content');
       const closeBtn = document.querySelector('.close-btn');
@@ -1110,16 +1160,31 @@
 
       let isMouseDownOnModal = false;
       let currentResizer = null;
+      let closeTimer = null;
+
+      function openModal(pdfUrl) {
+        if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
+        pdfFrame.src = pdfUrl;
+        modal.classList.add('show');
+        modal.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+      }
+
+      function closeModal() {
+        modal.classList.remove('show');
+        modal.setAttribute('aria-hidden', 'true');
+        document.body.style.overflow = '';
+        closeTimer = setTimeout(() => {
+          pdfFrame.src = '';
+          closeTimer = null;
+        }, 320);
+      }
 
       openButtons.forEach(button => {
         button.addEventListener('click', (event) => {
           event.preventDefault();
           const pdfUrl = button.getAttribute('data-pdf');
-          if (pdfUrl) {
-            pdfFrame.src = pdfUrl;
-            modal.style.display = 'flex';
-            setTimeout(() => modal.classList.add('show'), 10);
-          }
+          if (pdfUrl) openModal(pdfUrl);
         });
       });
 
@@ -1133,16 +1198,11 @@
         if (event.target === modal && isMouseDownOnModal) closeModal();
       });
 
-      function closeModal() {
-        modal.classList.remove('show');
-        setTimeout(() => {
-          if (!modal.classList.contains('show')) {
-            modal.style.display = 'none';
-            pdfFrame.src = '';
-          }
-        }, 400);
-        isMouseDownOnModal = false;
-      }
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && modal.classList.contains('show')) {
+          closeModal();
+        }
+      });
 
       resizers.forEach(resizer => {
         resizer.addEventListener('mousedown', (e) => {
@@ -1198,7 +1258,7 @@
           window.addEventListener('mouseup', onMouseUp);
         });
       });
-    });
+    })();
   </script>
 </body>
 </html>
