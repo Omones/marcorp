@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>СтомАтелье — технологичные решения для стоматологии</title>
+    <style>
+        /* ---------- ГЛОБАЛЬНЫЕ СТИЛИ ---------- */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            background-color: #f7fafc;
+            color: #1e2b3c;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* палитра: белый, светло-серый, мятный */
+        :root {
+            --white: #ffffff;
+            --light-gray: #f0f4f8;
+            --gray-border: #d9e2ec;
+            --mint-light: #e0f2f1;
+            --mint-soft: #b2dfdb;
+            --mint-medium: #80cbc4;
+            --mint-dark: #4db6ac;
+            --mint-deep: #26a69a;
+            --text-dark: #1e2b3c;
+            --text-soft: #4a5b6e;
+            --shadow-sm: 0 10px 25px -5px rgba(0, 0, 0, 0.03), 0 8px 10px -6px rgba(0, 0, 0, 0.02);
+            --shadow-md: 0 20px 30px -10px rgba(38, 166, 154, 0.08), 0 8px 15px -8px rgba(0, 0, 0, 0.05);
+            --radius-xl: 32px;
+            --radius-lg: 24px;
+            --radius-md: 16px;
+            --radius-sm: 12px;
+        }
+
+        .container {
+            max-width: 1280px;
+            margin: 0 auto;
+            padding: 0 32px;
+        }
+
+        /* ---------- ТИПОГРАФИКА ---------- */
+        h1 {
+            font-size: 3.5rem;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            line-height: 1.2;
+        }
+
+        h2 {
+            font-size: 2.4rem;
+            font-weight: 500;
+            letter-spacing: -0.01em;
+            margin-bottom: 20px;
+        }
+
+        h3 {
+            font-size: 1.5rem;
+            font-weight: 500;
+            margin-bottom: 12px;
+        }
+
+        .subtitle {
+            font-size: 1.2rem;
+            color: var(--text-soft);
+            font-weight: 400;
+            max-width: 640px;
+        }
+
+        /* ---------- КНОПКИ ---------- */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 14px 32px;
+            border-radius: 60px;
+            font-weight: 500;
+            font-size: 1rem;
+            text-decoration: none;
+            transition: all 0.2s ease;
+            border: none;
+            cursor: pointer;
+            gap: 8px;
+        }
+
+        .btn-primary {
+            background-color: var(--mint-deep);
+            color: white;
+            box-shadow: 0 6px 14px rgba(38, 166, 154, 0.25);
+        }
+
+        .btn-primary:hover {
+            background-color: #1e8e83;
+            transform: translateY(-2px);
+            box-shadow: 0 12px 20px rgba(38, 166, 154, 0.3);
+        }
+
+        .btn-outline {
+            background: transparent;
+            border: 1.5px solid var(--mint-medium);
+            color: var(--mint-deep);
+        }
+
+        .btn-outline:hover {
+            background: var(--mint-light);
+            border-color: var(--mint-deep);
+        }
+
+        /* ---------- ШАПКА ---------- */
+        .header {
+            padding: 24px 0;
+            backdrop-filter: blur(8px);
+            background-color: rgba(255, 255, 255, 0.75);
+            border-bottom: 1px solid var(--gray-border);
+            position: sticky;
+            top: 0;
+            z-index: 50;
+        }
+
+        .header-inner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .logo-icon {
+            width: 40px;
+            height: 40px;
+            background: var(--mint-deep);
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 700;
+            font-size: 20px;
+        }
+
+        .logo-text {
+            font-size: 1.6rem;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            color: var(--text-dark);
+        }
+
+        .logo-text span {
+            color: var(--mint-deep);
+        }
+
+        .nav {
+            display: flex;
+            gap: 36px;
+        }
+
+        .nav a {
+            text-decoration: none;
+            color: var(--text-dark);
+            font-weight: 450;
+            transition: color 0.15s;
+            font-size: 1rem;
+        }
+
+        .nav a:hover {
+            color: var(--mint-deep);
+        }
+
+        /* ---------- ГЕРОЙ ---------- */
+        .hero {
+            padding: 80px 0 100px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .hero::before {
+            content: '';
+            position: absolute;
+            top: -20%;
+            right: -10%;
+            width: 500px;
+            height: 500px;
+            background: radial-gradient(circle, var(--mint-light) 0%, transparent 70%);
+            border-radius: 50%;
+            z-index: -1;
+            opacity: 0.7;
+        }
+
+        .hero-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 60px;
+            align-items: center;
+        }
+
+        .hero-content h1 {
+            margin-bottom: 24px;
+        }
+
+        .hero-content .subtitle {
+            margin-bottom: 40px;
+        }
+
+        .hero-actions {
+            display: flex;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        .hero-visual {
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .hero-card {
+            background: white;
+            border-radius: var(--radius-xl);
+            box-shadow: var(--shadow-md);
+            padding: 32px;
+            width: 100%;
+            max-width: 460px;
+            border: 1px solid rgba(178, 223, 219, 0.4);
+            transform: rotate(2deg);
+            transition: transform 0.3s ease;
+        }
+
+        .hero-card:hover {
+            transform: rotate(0deg) scale(1.01);
+        }
+
+        .hero-card-inner {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .card-icon {
+            background: var(--mint-light);
+            width: 60px;
+            height: 60px;
+            border-radius: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 28px;
+        }
+
+        .hero-card h3 {
+            font-size: 1.6rem;
+            margin-bottom: 0;
+        }
+
+        .hero-card p {
+            color: var(--text-soft);
+            font-size: 1rem;
+            margin: 0;
+        }
+
+        .badge-mint {
+            display: inline-block;
+            background: var(--mint-light);
+            color: var(--mint-deep);
+            padding: 6px 16px;
+            border-radius: 60px;
+            font-size: 0.85rem;
+            font-weight: 500;
+            letter-spacing: 0.3px;
+        }
+
+        /* ---------- СЕКЦИЯ ПРОДУКТОВ ---------- */
+        .section {
+            padding: 100px 0;
+        }
+
+        .section-header {
+            text-align: center;
+            margin-bottom: 64px;
+        }
+
+        .section-header h2 {
+            margin-bottom: 16px;
+        }
+
+        .section-header .subtitle {
+            margin: 0 auto;
+            text-align: center;
+        }
+
+        .products-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 32px;
+        }
+
+        .product-card {
+            background: white;
+            border-radius: var(--radius-lg);
+            padding: 32px;
+            box-shadow: var(--shadow-sm);
+            border: 1px solid var(--gray-border);
+            transition: all 0.25s ease;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .product-card:hover {
+            transform: translateY(-6px);
+            box-shadow: var(--shadow-md);
+            border-color: var(--mint-soft);
+        }
+
+        .product-icon {
+            background: var(--mint-light);
+            width: 56px;
+            height: 56px;
+            border-radius: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 26px;
+            margin-bottom: 24px;
+        }
+
+        .product-card h3 {
+            font-size: 1.4rem;
+            margin-bottom: 10px;
+        }
+
+        .product-card p {
+            color: var(--text-soft);
+            margin-bottom: 20px;
+            flex: 1;
+        }
+
+        .product-tag {
+            color: var(--mint-deep);
+            font-weight: 500;
+            font-size: 0.9rem;
+            letter-spacing: 0.3px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        /* ---------- СЕКЦИЯ ОСОБЕННОСТЕЙ (2 колонки) ---------- */
+        .features-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 60px;
+            align-items: center;
+        }
+
+        .feature-list {
+            display: flex;
+            flex-direction: column;
+            gap: 32px;
+        }
+
+        .feature-item {
+            display: flex;
+            gap: 20px;
+            align-items: flex-start;
+        }
+
+        .feature-number {
+            background: var(--mint-light);
+            color: var(--mint-deep);
+            width: 44px;
+            height: 44px;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            font-size: 1.1rem;
+            flex-shrink: 0;
+        }
+
+        .feature-text h4 {
+            font-size: 1.2rem;
+            font-weight: 500;
+            margin-bottom: 6px;
+        }
+
+        .feature-text p {
+            color: var(--text-soft);
+        }
+
+        .feature-visual {
+            background: white;
+            border-radius: var(--radius-xl);
+            padding: 40px;
+            border: 1px solid var(--gray-border);
+            box-shadow: var(--shadow-sm);
+            position: relative;
+        }
+
+        .feature-visual::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: var(--radius-xl);
+            border: 2px dashed var(--mint-soft);
+            pointer-events: none;
+            opacity: 0.3;
+            margin: 12px;
+        }
+
+        .feature-visual-content {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+
+        .stat-item {
+            display: flex;
+            align-items: baseline;
+            gap: 12px;
+            border-bottom: 1px solid var(--gray-border);
+            padding-bottom: 18px;
+        }
+
+        .stat-item:last-child {
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+
+        .stat-number {
+            font-size: 2rem;
+            font-weight: 600;
+            color: var(--mint-deep);
+        }
+
+        .stat-label {
+            color: var(--text-soft);
+            font-size: 1rem;
+        }
+
+        /* ---------- CTA-СЕКЦИЯ ---------- */
+        .cta-section {
+            background: linear-gradient(135deg, var(--mint-light) 0%, #f0f9f8 100%);
+            border-radius: var(--radius-xl);
+            padding: 64px 56px;
+            text-align: center;
+            margin: 60px 0 20px;
+        }
+
+        .cta-section h2 {
+            margin-bottom: 16px;
+            max-width: 700px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        .cta-section .subtitle {
+            margin: 0 auto 32px;
+        }
+
+        /* ---------- ФУТЕР ---------- */
+        .footer {
+            padding: 48px 0;
+            border-top: 1px solid var(--gray-border);
+            margin-top: 20px;
+            color: var(--text-soft);
+            font-size: 0.95rem;
+        }
+
+        .footer-inner {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 20px;
+        }
+
+        .footer-links {
+            display: flex;
+            gap: 32px;
+        }
+
+        .footer-links a {
+            color: var(--text-soft);
+            text-decoration: none;
+            transition: color 0.15s;
+        }
+
+        .footer-links a:hover {
+            color: var(--mint-deep);
+        }
+
+        /* ---------- АДАПТИВНОСТЬ ---------- */
+        @media (max-width: 1024px) {
+            h1 {
+                font-size: 2.8rem;
+            }
+            h2 {
+                font-size: 2rem;
+            }
+            .hero-grid {
+                grid-template-columns: 1fr;
+                gap: 40px;
+            }
+            .hero-visual {
+                order: -1;
+            }
+            .hero-card {
+                transform: none;
+            }
+            .features-grid {
+                grid-template-columns: 1fr;
+                gap: 40px;
+            }
+            .nav {
+                gap: 20px;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 0 20px;
+            }
+            h1 {
+                font-size: 2.2rem;
+            }
+            h2 {
+                font-size: 1.8rem;
+            }
+            .header-inner {
+                flex-wrap: wrap;
+                gap: 16px;
+            }
+            .nav {
+                display: none;
+            }
+            .hero {
+                padding: 50px 0 60px;
+            }
+            .section {
+                padding: 60px 0;
+            }
+            .cta-section {
+                padding: 40px 24px;
+            }
+            .footer-inner {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+            .products-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .hero-actions {
+                flex-direction: column;
+                width: 100%;
+            }
+            .btn {
+                width: 100%;
+            }
+            .feature-visual {
+                padding: 24px;
+            }
+        }
+
+        /* МЯГКИЕ ДЕКОРАТИВНЫЕ ЭЛЕМЕНТЫ */
+        .mint-blob {
+            position: absolute;
+            background: var(--mint-light);
+            border-radius: 50%;
+            filter: blur(70px);
+            opacity: 0.3;
+            z-index: -1;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- ШАПКА -->
+    <header class="header">
+        <div class="container header-inner">
+            <div class="logo">
+                <div class="logo-icon">С</div>
+                <div class="logo-text">Стом<span>Ателье</span></div>
+            </div>
+            <nav class="nav">
+                <a href="#">Технологии</a>
+                <a href="#">Продукты</a>
+                <a href="#">О нас</a>
+                <a href="#">Контакты</a>
+            </nav>
+            <a href="#" class="btn btn-outline" style="padding: 10px 24px; font-size: 0.95rem;">Запросить демо</a>
+        </div>
+    </header>
+
+    <!-- ГЕРОЙ -->
+    <section class="hero">
+        <div class="container">
+            <div class="hero-grid">
+                <div class="hero-content">
+                    <span class="badge-mint" style="margin-bottom: 16px; display: inline-block;">Технологии для стоматологии</span>
+                    <h1>Инновации, которые<br>чувствует хирург<br>и пациент</h1>
+                    <p class="subtitle">СтомАтелье разрабатывает и производит технологичные решения: от шлемов с дополненной реальностью для записи операций до тренажёров для точной амплитуды движения нижней челюсти.</p>
+                    <div class="hero-actions">
+                        <a href="#" class="btn btn-primary">Смотреть продукты</a>
+                        <a href="#" class="btn btn-outline">Связаться</a>
+                    </div>
+                </div>
+                <div class="hero-visual">
+                    <div class="hero-card">
+                        <div class="hero-card-inner">
+                            <div class="card-icon">🩺</div>
+                            <h3>AR-шлем для хирурга</h3>
+                            <p>Запись операций с функциями дополненной реальности. Трансляция, разметка и обучение — в одном устройстве.</p>
+                            <span class="badge-mint" style="align-self: flex-start;">Флагман</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ПРОДУКТЫ -->
+    <section class="section" style="background: var(--white); border-top: 1px solid var(--gray-border); border-bottom: 1px solid var(--gray-border);">
+        <div class="container">
+            <div class="section-header">
+                <h2>Решения для хирурга и пациента</h2>
+                <p class="subtitle">Каждое устройство создано на основе клинических исследований и обратной связи от практикующих специалистов.</p>
+            </div>
+            <div class="products-grid">
+                <div class="product-card">
+                    <div class="product-icon">🥽</div>
+                    <h3>AR-шлем</h3>
+                    <p>Запись операций с функциями дополненной реальности. Позволяет транслировать ход вмешательства, накладывать цифровые подсказки и вести архив для обучения.</p>
+                    <div class="product-tag">→ Для хирургов и клиник</div>
+                </div>
+                <div class="product-card">
+                    <div class="product-icon">🦷</div>
+                    <h3>Тренажёр амплитуды</h3>
+                    <p>Устройство для выработки правильной амплитуды движения нижней челюсти. Основано на исследованиях Ульфа Поссельта. Помогает пациентам быстрее адаптироваться.</p>
+                    <div class="product-tag">→ Для пациентов и реабилитации</div>
+                </div>
+                <div class="product-card">
+                    <div class="product-icon">📡</div>
+                    <h3>Система телеметрии</h3>
+                    <p>Беспроводные датчики для мониторинга движений челюсти в реальном времени. Интеграция с AR-шлемом и мобильным приложением.</p>
+                    <div class="product-tag">→ Для диагностики</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ОСОБЕННОСТИ / ПРЕИМУЩЕСТВА -->
+    <section class="section">
+        <div class="container">
+            <div class="features-grid">
+                <div class="feature-list">
+                    <h2 style="margin-bottom: 16px;">Почему СтомАтелье</h2>
+                    <p class="subtitle" style="margin-bottom: 16px;">Мы соединяем инженерию, медицину и дизайн, чтобы создавать инструменты, которые действительно работают.</p>
+                    <div class="feature-item">
+                        <div class="feature-number">01</div>
+                        <div class="feature-text">
+                            <h4>Клиническая точность</h4>
+                            <p>Все разработки проходят валидацию с участием практикующих стоматологов и хирургов.</p>
+                        </div>
+                    </div>
+                    <div class="feature-item">
+                        <div class="feature-number">02</div>
+                        <div class="feature-text">
+                            <h4>Дополненная реальность</h4>
+                            <p>AR-шлем помогает не только записывать операции, но и обучать персонал без потери деталей.</p>
+                        </div>
+                    </div>
+                    <div class="feature-item">
+                        <div class="feature-number">03</div>
+                        <div class="feature-text">
+                            <h4>Обратная связь с пациентом</h4>
+                            <p>Тренажёр амплитуды даёт понятную биологическую обратную связь и ускоряет реабилитацию.</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="feature-visual">
+                    <div class="feature-visual-content">
+                        <div class="stat-item">
+                            <span class="stat-number">12+</span>
+                            <span class="stat-label">запатентованных технологий</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-number">40</span>
+                            <span class="stat-label">клиник используют наши решения</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-number">98%</span>
+                            <span class="stat-label">точность записи AR-шлема</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-number">3.5×</span>
+                            <span class="stat-label">быстрее адаптация пациентов</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- CTA -->
+    <div class="container">
+        <section class="cta-section">
+            <h2>Готовы внедрить технологии<br>в вашу практику?</h2>
+            <p class="subtitle">Оставьте заявку — мы проведём демонстрацию и подберём решение под ваши задачи.</p>
+            <a href="#" class="btn btn-primary" style="padding: 18px 48px; font-size: 1.1rem;">Запросить демо</a>
+        </section>
+    </div>
+
+    <!-- ФУТЕР -->
+    <footer class="footer">
+        <div class="container footer-inner">
+            <div class="logo" style="gap: 6px;">
+                <div class="logo-icon" style="width: 32px; height: 32px; font-size: 16px; border-radius: 10px;">С</div>
+                <div class="logo-text" style="font-size: 1.3rem;">Стом<span>Ателье</span></div>
+            </div>
+            <div class="footer-links">
+                <a href="#">Технологии</a>
+                <a href="#">Продукты</a>
+                <a href="#">О нас</a>
+                <a href="#">Контакты</a>
+            </div>
+            <div style="font-size: 0.9rem;">© 2025 СтомАтелье. Все права защищены.</div>
+        </div>
+    </footer>
+
+</body>
+</html>
